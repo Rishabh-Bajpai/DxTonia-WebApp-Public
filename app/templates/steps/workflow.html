@@ -1,0 +1,867 @@
+{% extends "project_base.html" %}
+
+{% block step_content %}
+{% if not has_videos %}
+<div class="unified-workflow-empty text-center py-5">
+    <div class="mb-3 fs-1 text-warning">
+        <i class="bi bi-camera-video-off"></i>
+    </div>
+    <h3 class="mb-3">Upload videos before running automated analysis</h3>
+    <p class="text-muted mb-4">This workflow needs at least one project video before rotation correction, keypoint
+        extraction, tracking, smoothing, and dystonia analysis can begin.</p>
+    <a href="{{ url_for('main.project_manage', name=project.name) }}" class="btn btn-primary">
+        Go to Manage Videos
+    </a>
+</div>
+{% else %}
+<div class="unified-workflow" id="workflowRoot">
+    <div class="express-header text-center mb-4">
+        <h2><i class="bi bi-diagram-3-fill text-warning"></i> Automated Dystonia Analysis</h2>
+        <p class="text">Fully automated, but asks for your help when it can't identify the subject</p>
+    </div>
+
+    <div class="timeline-container" id="workflowTimeline">
+        <div class="timeline-step" data-step="rotation" id="step-rotation">
+            <div class="timeline-marker">
+                <div class="marker-circle">
+                    <span class="step-number">1</span>
+                    <i class="bi bi-check-lg step-check"></i>
+                    <i class="bi bi-x-lg step-error"></i>
+                </div>
+                <div class="timeline-line"></div>
+            </div>
+            <div class="timeline-content">
+                <h5 class="step-title">Correct Video Orientation</h5>
+                <p class="step-description">Auto-correct video orientation</p>
+                <div class="step-progress">
+                    <div class="progress" style="height: 6px;">
+                        <div class="progress-bar" style="width: 0%"></div>
+                    </div>
+                    <small class="step-status text">Waiting...</small>
+                </div>
+            </div>
+        </div>
+
+        <div class="timeline-step" data-step="keypoints" id="step-keypoints">
+            <div class="timeline-marker">
+                <div class="marker-circle">
+                    <span class="step-number">2</span>
+                    <i class="bi bi-check-lg step-check"></i>
+                    <i class="bi bi-x-lg step-error"></i>
+                </div>
+                <div class="timeline-line"></div>
+            </div>
+            <div class="timeline-content">
+                <h5 class="step-title" title="Keypoint extraction means finding body landmarks in each video frame.">Locating Body Landmarks</h5>
+                <p class="step-description">Run OpenPose body landmark extraction</p>
+                <div class="step-progress">
+                    <div class="progress" style="height: 6px;">
+                        <div class="progress-bar" style="width: 0%"></div>
+                    </div>
+                    <small class="step-status text">Waiting...</small>
+                </div>
+            </div>
+        </div>
+
+        <div class="timeline-step" data-step="tracking" id="step-tracking">
+            <div class="timeline-marker">
+                <div class="marker-circle">
+                    <span class="step-number">3</span>
+                    <i class="bi bi-check-lg step-check"></i>
+                    <i class="bi bi-x-lg step-error"></i>
+                </div>
+                <div class="timeline-line"></div>
+            </div>
+            <div class="timeline-content">
+                <h5 class="step-title" title="Subject of interest means the person you want the app to analyze.">Subject of Interest Detection</h5>
+                <p class="step-description">Track subject of interest for further analysis.</p>
+                <div class="step-progress">
+                    <div class="progress" style="height: 6px;">
+                        <div class="progress-bar" style="width: 0%"></div>
+                    </div>
+                    <small class="step-status text">Waiting...</small>
+                </div>
+            </div>
+        </div>
+
+        <div class="timeline-step" data-step="smoothing" id="step-smoothing">
+            <div class="timeline-marker">
+                <div class="marker-circle">
+                    <span class="step-number">4</span>
+                    <i class="bi bi-check-lg step-check"></i>
+                    <i class="bi bi-x-lg step-error"></i>
+                </div>
+                <div class="timeline-line"></div>
+            </div>
+            <div class="timeline-content">
+                <h5 class="step-title">Motion Smoothing</h5>
+                <p class="step-description">Interpolate missing frames</p>
+                <div class="step-progress">
+                    <div class="progress" style="height: 6px;">
+                        <div class="progress-bar" style="width: 0%"></div>
+                    </div>
+                    <small class="step-status text">Waiting...</small>
+                </div>
+            </div>
+        </div>
+
+        <div class="timeline-step" data-step="dystonia" id="step-dystonia">
+            <div class="timeline-marker">
+                <div class="marker-circle">
+                    <span class="step-number">5</span>
+                    <i class="bi bi-check-lg step-check"></i>
+                    <i class="bi bi-x-lg step-error"></i>
+                </div>
+            </div>
+            <div class="timeline-content">
+                <h5 class="step-title">Dystonia Analysis</h5>
+                <p class="step-description">Run model inference and produce results</p>
+                <div class="step-progress">
+                    <div class="progress" style="height: 6px;">
+                        <div class="progress-bar" style="width: 0%"></div>
+                    </div>
+                    <small class="step-status text">Waiting...</small>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="express-actions text-center mt-4">
+        <button class="btn btn-express btn-lg" id="startWorkflowBtn" type="button">
+            <i class="bi bi-play-fill"></i> Start Analysis
+        </button>
+        <button class="btn btn-outline-danger btn-lg d-none" id="stopWorkflowBtn" type="button">
+            <i class="bi bi-stop-fill"></i> Stop Monitoring
+        </button>
+        <a href="{{ url_for('main.project_results', name=project.name) }}" class="btn btn-success btn-lg d-none"
+            id="viewResultsBtn">
+            <i class="bi bi-graph-up"></i> View Results
+        </a>
+    </div>
+
+    <div class="express-overall mt-3 text-center d-none" id="overallProgress">
+        <div class="progress mb-2" style="height: 10px;">
+            <div class="progress-bar bg-gradient" id="overallProgressBar" role="progressbar" style="width: 0%"></div>
+        </div>
+        <small class="text-white" id="overallStatus">Ready to start</small>
+    </div>
+</div>
+
+<div class="intervention-drawer" id="interventionDrawer">
+    <div class="intervention-drawer-header">
+        <h5 class="mb-1"><i class="bi bi-exclamation-triangle-fill"></i> Intervention Needed</h5>
+        <small id="drawerStepLabel" class="text-muted"></small>
+    </div>
+    <div class="intervention-drawer-body" id="drawerBody"></div>
+    <div class="intervention-drawer-footer">
+        <div class="timeout-row">
+            <span>Auto-continue in</span>
+            <span id="drawerCountdown" class="countdown">05:00</span>
+        </div>
+        <div class="d-flex gap-2 mt-3">
+            <button class="btn btn-warning w-100" id="drawerRetryBtn" type="button"
+                data-intervention-action="retry">Retry</button>
+            <button class="btn btn-outline-secondary w-100" id="drawerSkipBtn" type="button"
+                data-intervention-action="skip">Skip</button>
+            <button class="btn btn-primary w-100" id="drawerContinueBtn" type="button"
+                data-intervention-action="continue">Continue</button>
+        </div>
+    </div>
+</div>
+
+<script nonce="{{ csp_nonce() }}">
+    const PROJECT_NAME = {{ project.name|tojson }};
+    const ENCODED_PROJECT_NAME = encodeURIComponent(PROJECT_NAME);
+    const TIMEOUT_SECONDS = 5 * 60;
+    const SUBJECT_HINT = 'Subject of interest means the person you want the app to analyze.';
+    const QUALITY_SCORE_HINT = 'This score tells how well the app could keep track of this person through the video. Higher is better.';
+    const PEOPLE_DETECTED_HINT = 'People detected means how many people were found in the video.';
+    const STEPS = [
+        { key: 'rotation', endpoint: 'correction' },
+        { key: 'keypoints', endpoint: 'keypoints' },
+        { key: 'tracking', endpoint: 'tracking' },
+        { key: 'smoothing', endpoint: 'smoothing' },
+        { key: 'dystonia', endpoint: 'dystonia' },
+    ];
+
+    let currentStepIndex = 0;
+    let isRunning = false;
+    let pendingInterventions = [];
+    let activeIntervention = null;
+    let countdownTimer = null;
+    let countdownValue = TIMEOUT_SECONDS;
+    let selectedPatientId = null;
+    const interventionSelectionByKey = new Map();
+    let workflowPollTimer = null;
+    let enqueueInFlight = false;
+    let lastHandledSettledToken = null;
+
+    function scrollWorkflowToBottom() {
+        window.requestAnimationFrame(() => {
+            const workflowRoot = document.getElementById('workflowRoot');
+            const workflowCardBody = workflowRoot ? workflowRoot.closest('.card-body') : null;
+            const bottomTarget = document.getElementById('overallProgress') || workflowRoot;
+
+            if (workflowCardBody) {
+                const targetOffset = bottomTarget ? bottomTarget.offsetTop + bottomTarget.offsetHeight : workflowRoot.scrollHeight;
+                workflowCardBody.scrollTo({
+                    top: Math.max(targetOffset - workflowCardBody.clientHeight + 24, workflowRoot.scrollHeight),
+                    behavior: 'smooth'
+                });
+            }
+
+            if (bottomTarget) {
+                bottomTarget.scrollIntoView({ behavior: 'smooth', block: 'end' });
+            }
+
+            window.scrollTo({
+                top: Math.max(document.body.scrollHeight, document.documentElement.scrollHeight),
+                behavior: 'smooth'
+            });
+        });
+    }
+
+    function scrollPrimaryWorkflowActionIntoView() {
+        window.requestAnimationFrame(() => {
+            const startButton = document.getElementById('startWorkflowBtn');
+            const resultsButton = document.getElementById('viewResultsBtn');
+            const primaryAction = startButton && !startButton.classList.contains('d-none') ? startButton : resultsButton;
+
+            if (!primaryAction || primaryAction.classList.contains('d-none')) {
+                return;
+            }
+
+            primaryAction.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+    }
+
+    function findStepIndex(stepKey) {
+        return STEPS.findIndex((step) => step.key === stepKey);
+    }
+
+    function setWorkflowButtons(running) {
+        document.getElementById('startWorkflowBtn').classList.toggle('d-none', running);
+        document.getElementById('stopWorkflowBtn').classList.toggle('d-none', !running);
+    }
+
+    function normalizeStepStatus(status) {
+        if (status === 'complete') return 'completed';
+        if (status === 'error') return 'failed';
+        return status;
+    }
+
+    function applyStepState(stepKey, status, details = {}) {
+        const stepEl = document.getElementById(`step-${stepKey}`);
+        if (!stepEl) return;
+
+        const progressBar = stepEl.querySelector('.progress-bar');
+        const statusEl = stepEl.querySelector('.step-status');
+        const normalizedStatus = normalizeStepStatus(status);
+        stepEl.classList.remove('active', 'complete', 'error', 'paused');
+
+        if (normalizedStatus === 'queued') {
+            stepEl.classList.add('active');
+            progressBar.style.width = '15%';
+            statusEl.textContent = details.message || `Queued${details.attempt ? ` (attempt ${details.attempt})` : '...'}`;
+            return;
+        }
+
+        if (normalizedStatus === 'running') {
+            stepEl.classList.add('active');
+            progressBar.style.width = '45%';
+            statusEl.textContent = details.message || `Running${details.attempt ? ` (attempt ${details.attempt})` : ''}...`;
+            return;
+        }
+
+        if (normalizedStatus === 'completed') {
+            stepEl.classList.add('complete');
+            progressBar.style.width = '100%';
+            statusEl.textContent = 'Complete';
+            return;
+        }
+
+        if (normalizedStatus === 'waiting_for_intervention') {
+            stepEl.classList.add('paused');
+            progressBar.style.width = '100%';
+            statusEl.textContent = 'Waiting for user intervention';
+            return;
+        }
+
+        if (normalizedStatus === 'failed') {
+            stepEl.classList.add('error');
+            progressBar.style.width = '100%';
+            statusEl.textContent = details.message || 'Error detected';
+            return;
+        }
+
+        if (normalizedStatus === 'cancelled') {
+            stepEl.classList.add('paused');
+            progressBar.style.width = '100%';
+            statusEl.textContent = details.message || 'Cancelled';
+            return;
+        }
+
+        if (normalizedStatus === 'retry_requested') {
+            stepEl.classList.add('paused');
+            progressBar.style.width = '100%';
+            statusEl.textContent = 'Retry requested';
+            return;
+        }
+
+        if (normalizedStatus === 'pending') {
+            progressBar.style.width = '0%';
+            statusEl.textContent = details.message || 'Ready to run';
+            return;
+        }
+
+        progressBar.style.width = '0%';
+        statusEl.textContent = 'Waiting...';
+    }
+
+    async function fetchWorkflowState() {
+        try {
+            const response = await fetch(`${window.location.origin}/project/${ENCODED_PROJECT_NAME}/intervention/status`);
+            if (!response.ok) return null;
+            return await response.json();
+        } catch (error) {
+            return null;
+        }
+    }
+
+    function stopWorkflowPolling() {
+        if (workflowPollTimer) {
+            clearInterval(workflowPollTimer);
+            workflowPollTimer = null;
+        }
+    }
+
+    function beginWorkflowPolling() {
+        if (workflowPollTimer) return;
+        workflowPollTimer = setInterval(async () => {
+            const state = await fetchWorkflowState();
+            if (state) {
+                await restoreWorkflowState(state);
+            }
+        }, 3000);
+    }
+
+    function getLatestSettledRun(workflowState) {
+        const runHistory = workflowState.run_history || [];
+        for (let index = runHistory.length - 1; index >= 0; index -= 1) {
+            const run = runHistory[index] || {};
+            const status = normalizeStepStatus(run.status);
+            if (['completed', 'failed', 'cancelled'].includes(status)) {
+                return {
+                    ...run,
+                    status,
+                    token: `${run.job_id || run.run_id || run.step}:${run.attempt || 0}:${status}`,
+                };
+            }
+        }
+        return null;
+    }
+
+    function getInterventionKey(intervention) {
+        if (!intervention) return '';
+        return `${intervention.step || ''}|${intervention.video_name || ''}|${intervention.reason || ''}`;
+    }
+
+    async function enqueueWorkflowStep(stepKey = null) {
+        if (enqueueInFlight) return null;
+        enqueueInFlight = true;
+
+        try {
+            const response = await fetch(`${window.location.origin}/project/${ENCODED_PROJECT_NAME}/workflow/start`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(stepKey ? { step: stepKey } : {})
+            });
+            const payload = await response.json();
+
+            if (!response.ok || !payload.success) {
+                if (payload.state) {
+                    await restoreWorkflowState(payload.state);
+                }
+                document.getElementById('overallStatus').textContent = payload.error || 'Unable to queue workflow step';
+                return payload;
+            }
+
+            await restoreWorkflowState(payload.state || null);
+            return payload;
+        } catch (error) {
+            document.getElementById('overallStatus').textContent = 'Unable to queue workflow step';
+            return null;
+        } finally {
+            enqueueInFlight = false;
+        }
+    }
+
+    async function handleSettledStep(workflowState) {
+        const settledRun = getLatestSettledRun(workflowState);
+        if (!settledRun || settledRun.token === lastHandledSettledToken) {
+            return false;
+        }
+
+        lastHandledSettledToken = settledRun.token;
+        currentStepIndex = Math.max(0, findStepIndex(settledRun.step));
+
+        if (settledRun.status === 'cancelled') {
+            isRunning = false;
+            stopWorkflowPolling();
+            setWorkflowButtons(false);
+            document.getElementById('overallProgress').classList.remove('d-none');
+            document.getElementById('overallStatus').textContent = 'Analysis cancelled';
+            return true;
+        }
+
+        if (settledRun.status === 'failed') {
+            isRunning = false;
+            stopWorkflowPolling();
+            setWorkflowButtons(false);
+            document.getElementById('overallProgress').classList.remove('d-none');
+            document.getElementById('overallStatus').textContent = 'Analysis failed. Please try again or contact the administrator.';
+            return true;
+        }
+
+        const interventions = await fetchInterventions(settledRun.step);
+        if (interventions.length > 0) {
+            pendingInterventions = interventions;
+            showNextIntervention();
+            return true;
+        }
+
+        if (!isRunning) {
+            return false;
+        }
+
+        const nextStepIndex = findStepIndex(settledRun.step) + 1;
+        if (nextStepIndex >= STEPS.length) {
+            finishWorkflow();
+            return true;
+        }
+
+        currentStepIndex = nextStepIndex;
+        document.getElementById('overallProgress').classList.remove('d-none');
+        document.getElementById('overallStatus').textContent = `Queueing ${STEPS[nextStepIndex].key}...`;
+        await enqueueWorkflowStep(STEPS[nextStepIndex].key);
+        return true;
+    }
+
+    async function restoreWorkflowState(state = null) {
+        const workflowState = state || await fetchWorkflowState();
+        if (!workflowState) return;
+
+        const stepStatuses = workflowState.step_statuses || {};
+        const stepAttempts = workflowState.step_attempts || {};
+        const stepErrorDetails = workflowState.step_error_details || {};
+
+        STEPS.forEach((step) => {
+            const details = (stepErrorDetails[step.key] || [])[0] || {};
+            applyStepState(step.key, stepStatuses[step.key], {
+                attempt: stepAttempts[step.key],
+                message: details.message
+            });
+        });
+
+        if (workflowState.active_run && workflowState.active_run.step) {
+            isRunning = true;
+            currentStepIndex = Math.max(0, findStepIndex(workflowState.active_run.step));
+            setWorkflowButtons(true);
+            document.getElementById('overallProgress').classList.remove('d-none');
+            document.getElementById('viewResultsBtn').classList.add('d-none');
+            updateOverall(workflowState.active_run.step);
+            const activeStatus = normalizeStepStatus(workflowState.active_run.status);
+            const activeLabel = activeStatus === 'queued' ? 'Queued' : 'Running';
+            document.getElementById('overallStatus').textContent = `${activeLabel} ${workflowState.active_run.step} (attempt ${workflowState.active_run.attempt || 1})`;
+            applyStepState(workflowState.active_run.step, activeStatus, {
+                attempt: workflowState.active_run.attempt,
+                message: `${activeLabel} (attempt ${workflowState.active_run.attempt || 1})...`
+            });
+            beginWorkflowPolling();
+            return;
+        }
+
+        if ((workflowState.pending_interventions || []).length > 0) {
+            isRunning = true;
+            setWorkflowButtons(true);
+            document.getElementById('overallProgress').classList.remove('d-none');
+            const pendingFromState = workflowState.pending_interventions.slice();
+            if (activeIntervention) {
+                const activeKey = getInterventionKey(activeIntervention);
+                pendingInterventions = pendingFromState.filter(item => getInterventionKey(item) !== activeKey);
+            } else {
+                pendingInterventions = pendingFromState;
+            }
+            const interventionForProgress = activeIntervention || pendingInterventions[0];
+            if (interventionForProgress) {
+                currentStepIndex = Math.max(0, findStepIndex(interventionForProgress.step));
+                updateOverall(interventionForProgress.step);
+            }
+            document.getElementById('overallStatus').textContent = 'Waiting for intervention response';
+            if (!activeIntervention) {
+                showNextIntervention();
+            }
+            stopWorkflowPolling();
+            return;
+        }
+
+        const allComplete = STEPS.every((step) => normalizeStepStatus(stepStatuses[step.key]) === 'completed');
+
+        if (allComplete) {
+            finishWorkflow();
+            return;
+        }
+
+        if (await handleSettledStep(workflowState)) {
+            return;
+        }
+
+        stopWorkflowPolling();
+        setWorkflowButtons(false);
+        scrollPrimaryWorkflowActionIntoView();
+    }
+
+    async function startWorkflow() {
+        if (isRunning) return;
+        stopWorkflowPolling();
+        isRunning = true;
+        setWorkflowButtons(true);
+        document.getElementById('overallProgress').classList.remove('d-none');
+        document.getElementById('viewResultsBtn').classList.add('d-none');
+        document.getElementById('overallStatus').textContent = 'Queueing workflow...';
+        scrollWorkflowToBottom();
+        beginWorkflowPolling();
+        await enqueueWorkflowStep();
+    }
+
+    function stopWorkflow() {
+        cancelWorkflow();
+    }
+
+    async function cancelWorkflow() {
+        try {
+            const response = await fetch(`${window.location.origin}/project/${ENCODED_PROJECT_NAME}/workflow/cancel`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+            });
+            const payload = await response.json();
+
+            if (!response.ok || !payload.success) {
+                document.getElementById('overallStatus').textContent = payload.error || 'Unable to cancel workflow job';
+                return;
+            }
+
+            isRunning = false;
+            closeInterventionDrawer();
+            stopWorkflowPolling();
+            setWorkflowButtons(false);
+            await restoreWorkflowState(payload.state || null);
+            document.getElementById('overallStatus').textContent = `Cancelled ${payload.step}`;
+        } catch (error) {
+            document.getElementById('overallStatus').textContent = 'Unable to cancel workflow job';
+        }
+    }
+
+    async function fetchInterventions(stepKey) {
+        try {
+            const response = await fetch(`${window.location.origin}/project/${ENCODED_PROJECT_NAME}/workflow/interventions?step=${encodeURIComponent(stepKey)}`);
+            if (!response.ok) return [];
+            const data = await response.json();
+            return data.interventions || [];
+        } catch (error) {
+            return [];
+        }
+    }
+
+    function showNextIntervention() {
+        activeIntervention = pendingInterventions.shift() || null;
+        if (!activeIntervention) {
+            closeInterventionDrawer();
+            return;
+        }
+
+        const stepEl = document.getElementById(`step-${activeIntervention.step}`);
+        if (stepEl) {
+            stepEl.classList.add('paused');
+            stepEl.querySelector('.step-status').textContent = 'Waiting for user intervention';
+        }
+
+        const interventionKey = getInterventionKey(activeIntervention);
+        const candidateIds = new Set(((activeIntervention.details || {}).candidates || []).map(c => Number(c.person_id)));
+        const savedSelectedPatientId = Number(interventionSelectionByKey.get(interventionKey));
+        selectedPatientId = Number.isFinite(savedSelectedPatientId) && candidateIds.has(savedSelectedPatientId)
+            ? savedSelectedPatientId
+            : null;
+        if (selectedPatientId === null) {
+            interventionSelectionByKey.delete(interventionKey);
+        }
+        document.getElementById('drawerStepLabel').textContent = `${activeIntervention.step.toUpperCase()} - ${activeIntervention.video_name || 'Project-level issue'}`;
+        document.getElementById('drawerBody').innerHTML = renderInterventionBody(activeIntervention, selectedPatientId);
+
+        const showPatientSelector = activeIntervention.actions && activeIntervention.actions.includes('select_patient');
+        document.getElementById('drawerRetryBtn').classList.toggle('d-none', !activeIntervention.actions.includes('retry'));
+        document.getElementById('drawerSkipBtn').classList.toggle('d-none', !activeIntervention.actions.includes('skip'));
+        document.getElementById('drawerContinueBtn').textContent = showPatientSelector ? 'Select & Continue' : 'Continue';
+
+        document.getElementById('interventionDrawer').classList.add('open');
+        startCountdown();
+        scrollWorkflowToBottom();
+    }
+
+    async function continueAfterInterventions(stepKey) {
+        const nextStepIndex = findStepIndex(stepKey) + 1;
+        if (nextStepIndex >= STEPS.length) {
+            finishWorkflow();
+            return;
+        }
+
+        currentStepIndex = nextStepIndex;
+        beginWorkflowPolling();
+        await enqueueWorkflowStep(STEPS[nextStepIndex].key);
+    }
+
+    function renderInterventionBody(intervention, selectedCandidateId = null) {
+        const details = intervention.details || {};
+        let html = '';
+
+        if (details.confidence !== undefined || details.people_detected !== undefined) {
+            html += '<div class="mb-3">';
+            if (details.confidence !== undefined) {
+                html += `<div title="${QUALITY_SCORE_HINT}">Confidence: <strong>${(Number(details.confidence) * 100).toFixed(1)}%</strong></div>`;
+            }
+            if (details.people_detected !== undefined) {
+                html += `<div title="${PEOPLE_DETECTED_HINT}">People detected: <strong>${details.people_detected}</strong></div>`;
+            }
+            html += '</div>';
+        }
+
+        if (details.next_action) {
+            html += '<div class="mb-3">';
+            if (details.next_action) {
+                html += `<div>Suggested next action: <strong>${escapeHtml(details.next_action)}</strong></div>`;
+            }
+            html += '</div>';
+        }
+
+        if (details.candidates && details.candidates.length > 0) {
+            html += `<div class="intervention-priority-note mb-3" title="${SUBJECT_HINT}">Please select the subject of interest from the options below to continue the analysis.</div>`;
+        }
+
+        html += `<p class="mb-2"><strong>Reason:</strong> ${escapeHtml(intervention.reason || 'Intervention required')}</p>`;
+
+        if (details.candidates && details.candidates.length > 0) {
+            html += `<h6 class="mb-2" title="${SUBJECT_HINT}">Select Subject of Interest</h6>`;
+            html += '<p class="small text-muted mb-2">Tip: the skeleton overlay in each preview shows that subject.</p>';
+            html += '<div class="patient-candidate-grid">';
+            const baseVideoName = (intervention.video_name || '').replace(/\.[^/.]+$/, '');
+            details.candidates.forEach(candidate => {
+                const preview = `${window.location.origin}/project/${ENCODED_PROJECT_NAME}/viz/patient/${encodeURIComponent(baseVideoName)}?person_id=${encodeURIComponent(candidate.person_id)}`;
+                const hasSelectedCandidate = selectedCandidateId !== null && selectedCandidateId !== undefined;
+                const isSelected = hasSelectedCandidate && Number(candidate.person_id) === Number(selectedCandidateId);
+                html += `
+                <button type="button" class="patient-candidate${isSelected ? ' selected' : ''}" data-person-id="${candidate.person_id}">
+                    <img src="${preview}" alt="Subject ${candidate.person_id}" class="patient-candidate-image" />
+                    <div class="candidate-id" title="${SUBJECT_HINT}">Subject ID ${candidate.person_id}</div>
+                    <div class="candidate-meta" title="${QUALITY_SCORE_HINT}">Score: ${candidate.quality_score || 0}</div>
+                </button>
+            `;
+            });
+            html += '</div>';
+        }
+
+        html += '<p class="mb-0 text-muted mt-3"><small>Available actions: ' + escapeHtml((intervention.actions || []).join(', ')) + '</small></p>';
+        return html;
+    }
+
+    function selectPatientCandidate(personId, buttonEl) {
+        selectedPatientId = personId;
+        if (activeIntervention) {
+            interventionSelectionByKey.set(getInterventionKey(activeIntervention), personId);
+        }
+        document.querySelectorAll('.patient-candidate').forEach(el => el.classList.remove('selected'));
+        buttonEl.classList.add('selected');
+    }
+
+    async function handleIntervention(action) {
+        if (!activeIntervention) return;
+        const stepKey = activeIntervention.step;
+
+        if (action === 'continue' && activeIntervention.actions.includes('select_patient')) {
+            if (selectedPatientId === null) {
+                alert('Please select a subject of interest before continuing.');
+                return;
+            }
+            action = 'select_patient';
+        }
+
+        await postInterventionResponse(action, selectedPatientId);
+
+        if (action === 'retry') {
+            closeInterventionDrawer();
+            isRunning = true;
+            setWorkflowButtons(true);
+            beginWorkflowPolling();
+            await enqueueWorkflowStep(stepKey);
+            return;
+        }
+
+        const stepEl = document.getElementById(`step-${stepKey}`);
+        if (stepEl) {
+            stepEl.classList.remove('paused');
+        }
+
+        closeInterventionDrawer();
+        if (pendingInterventions.length > 0) {
+            showNextIntervention();
+            return;
+        }
+
+        await continueAfterInterventions(stepKey);
+    }
+
+    async function postInterventionResponse(action, personId = null) {
+        const payload = {
+            step: activeIntervention.step,
+            action,
+            video_name: activeIntervention.video_name || null,
+            person_id: personId
+        };
+
+        try {
+            await fetch(`${window.location.origin}/project/${ENCODED_PROJECT_NAME}/intervention`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+        } catch (error) {
+            // keep workflow moving even if this call fails
+        }
+    }
+
+    function startCountdown() {
+        clearCountdown();
+        countdownValue = TIMEOUT_SECONDS;
+        updateCountdownText();
+        countdownTimer = setInterval(async () => {
+            countdownValue -= 1;
+            updateCountdownText();
+            if (countdownValue <= 0) {
+                clearCountdown();
+                const stepKey = activeIntervention ? activeIntervention.step : null;
+                await postInterventionResponse('continue', null);
+                closeInterventionDrawer();
+                if (pendingInterventions.length > 0) {
+                    showNextIntervention();
+                } else if (stepKey) {
+                    await continueAfterInterventions(stepKey);
+                }
+            }
+        }, 1000);
+    }
+
+    function clearCountdown() {
+        if (countdownTimer) {
+            clearInterval(countdownTimer);
+            countdownTimer = null;
+        }
+    }
+
+    function updateCountdownText() {
+        const mins = String(Math.floor(countdownValue / 60)).padStart(2, '0');
+        const secs = String(countdownValue % 60).padStart(2, '0');
+        document.getElementById('drawerCountdown').textContent = `${mins}:${secs}`;
+    }
+
+    function closeInterventionDrawer() {
+        clearCountdown();
+        document.getElementById('interventionDrawer').classList.remove('open');
+        activeIntervention = null;
+    }
+
+    function updateOverall(stepKey) {
+        const stepLabel = stepKey.charAt(0).toUpperCase() + stepKey.slice(1);
+        const percent = (currentStepIndex / STEPS.length) * 100;
+        document.getElementById('overallProgressBar').style.width = `${percent}%`;
+        document.getElementById('overallStatus').textContent = `Running ${stepLabel} (${currentStepIndex + 1}/${STEPS.length})`;
+    }
+
+    function finishWorkflow() {
+        isRunning = false;
+        closeInterventionDrawer();
+        stopWorkflowPolling();
+        setWorkflowButtons(false);
+        document.getElementById('startWorkflowBtn').classList.add('d-none');
+        document.getElementById('viewResultsBtn').classList.remove('d-none');
+        document.getElementById('overallProgressBar').style.width = '100%';
+        document.getElementById('overallStatus').textContent = 'Analysis complete';
+        scrollWorkflowToBottom();
+        scrollPrimaryWorkflowActionIntoView();
+    }
+
+    function clearTimeline() {
+        STEPS.forEach(step => {
+            const stepEl = document.getElementById(`step-${step.key}`);
+            stepEl.classList.remove('active', 'complete', 'error', 'paused');
+            stepEl.querySelector('.progress-bar').style.width = '0%';
+            stepEl.querySelector('.step-status').textContent = 'Waiting...';
+        });
+    }
+
+    function escapeHtml(input) {
+        return String(input)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    window.addEventListener('beforeunload', function () {
+        clearCountdown();
+        stopWorkflowPolling();
+    });
+
+    document.addEventListener('DOMContentLoaded', function () {
+        const startWorkflowBtn = document.getElementById('startWorkflowBtn');
+        const stopWorkflowBtn = document.getElementById('stopWorkflowBtn');
+        const drawerBody = document.getElementById('drawerBody');
+
+        if (startWorkflowBtn) {
+            startWorkflowBtn.addEventListener('click', function () {
+                startWorkflow();
+            });
+        }
+
+        if (stopWorkflowBtn) {
+            stopWorkflowBtn.addEventListener('click', function () {
+                stopWorkflow();
+            });
+        }
+
+        document.querySelectorAll('[data-intervention-action]').forEach(function (button) {
+            button.addEventListener('click', function () {
+                handleIntervention(button.dataset.interventionAction);
+            });
+        });
+
+        if (drawerBody) {
+            drawerBody.addEventListener('click', function (event) {
+                const candidateButton = event.target.closest('.patient-candidate');
+                if (candidateButton) {
+                    selectPatientCandidate(Number(candidateButton.dataset.personId), candidateButton);
+                }
+            });
+
+            drawerBody.addEventListener('error', function (event) {
+                if (event.target.matches('.patient-candidate-image')) {
+                    event.target.style.display = 'none';
+                }
+            }, true);
+        }
+
+        restoreWorkflowState();
+        scrollPrimaryWorkflowActionIntoView();
+    });
+</script>
+{% endif %}
+{% endblock %}

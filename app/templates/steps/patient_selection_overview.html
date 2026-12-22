@@ -1,0 +1,88 @@
+{% extends "project_base.html" %}
+
+{% block step_title %}Edit Subject Selection{% endblock %}
+
+{% block step_content %}
+<div class="d-flex justify-content-between align-items-start gap-3 flex-wrap mb-4">
+    <div>
+        <h5 class="mb-1">Review or edit who should be analyzed in each video</h5>
+        <p class="text-muted mb-0">Use this page when the workflow auto-selected a subject of interest and you want to change it later.</p>
+    </div>
+</div>
+
+{% if videos %}
+<div class="table-responsive">
+    <table class="table table-dark table-striped align-middle mb-0">
+        <thead>
+            <tr>
+                <th title="Video file being reviewed.">Video</th>
+                <th title="Tracking status means whether the app finished following a person through the video.">Tracking Status</th>
+                <th title="Subject of interest means the person you want the app to analyze.">Recommended Subject</th>
+                <th title="Current selection is the subject of interest that will be used for analysis.">Current Selection</th>
+                <th title="Warnings are issues that may reduce result reliability.">Warnings</th>
+                <th class="text-end" title="Open this video to review or change the subject of interest.">Action</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for video in videos %}
+            <tr>
+                <td>
+                    <div class="fw-semibold">{{ video.name }}</div>
+                    {% if video.file %}
+                    <small class="text-muted">{{ video.file }}</small>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if video.status == 'analyzed' %}
+                    <span class="badge bg-success" title="Tracking status means whether the app finished following a person through the video.">Ready for analysis</span>
+                    {% else %}
+                    <span class="badge bg-secondary">Not ready</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if video.recommended_patient_id is not none %}
+                    <span class="badge bg-primary" title="Subject of interest means the person you want the app to analyze.">Subject ID {{ video.recommended_patient_id }}</span>
+                    {% else %}
+                    <span class="text-muted">Unavailable</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if video.manually_selected %}
+                    <span class="badge bg-warning text-dark" title="Subject of interest means the person you want the app to analyze.">Manual: Subject ID {{ video.manual_patient_id }}</span>
+                    {% elif project_patient_id is not none %}
+                    <span class="badge bg-info text-dark" title="Subject of interest means the person you want the app to analyze.">Project default: Subject ID {{ project_patient_id }}</span>
+                    {% elif video.recommended_patient_id is not none %}
+                    <span class="badge bg-secondary" title="Subject of interest means the person you want the app to analyze.">Automatic: Subject ID {{ video.recommended_patient_id }}</span>
+                    {% else %}
+                    <span class="text-muted">No selection available</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if video.warnings %}
+                    <div class="small text-warning" title="Warnings are issues that may reduce result reliability.">
+                        {{ video.warnings|join('; ') }}
+                    </div>
+                    {% else %}
+                    <span class="text-muted">None</span>
+                    {% endif %}
+                </td>
+                <td class="text-end">
+                    {% if video.status == 'analyzed' %}
+                    <a href="{{ url_for('main.patient_selection', name=project.name, video_name=video.name) }}" class="btn btn-sm btn-outline-light" title="Review and change the subject of interest for this video.">
+                        Edit Selection
+                    </a>
+                    {% else %}
+                    <button class="btn btn-sm btn-outline-secondary" disabled>Run tracking first</button>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<div class="alert alert-info mb-0">
+    No processed videos are available yet. Upload videos and run tracking before editing subject selection.
+</div>
+{% endif %}
+{% endblock %}

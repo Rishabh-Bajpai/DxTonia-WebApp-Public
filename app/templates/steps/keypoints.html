@@ -1,0 +1,32 @@
+{% extends "project_base.html" %}
+
+{% block step_title %}3. Locating Body Landmarks{% endblock %}
+
+{% block step_content %}
+<p class="text-muted mb-3">Uses OpenPose to extract body keypoints (skeleton) from each video frame.</p>
+
+<button type="button" class="btn btn-primary mb-4" data-run-process="keypoints" title="Keypoint extraction means finding body landmarks in each video frame.">
+    <i class="bi bi-person-bounding-box"></i> Run Keypoint Extraction
+</button>
+
+<h6>Skeleton Visualization</h6>
+<div class="row">
+    {% for video in videos %}
+    {% set video_name = video.rsplit('.', 1)[0] %}
+    <div class="col-6 mb-3">
+        <div class="card bg-dark">
+            <div class="card-header">{{ video }}</div>
+            <img src="{{ url_for('main.viz_skeleton_frame', name=project.name, video_name=video_name) }}"
+                class="card-img-bottom" alt="Skeleton preview" style="max-height: 200px; object-fit: contain;"
+                data-fallback-src="{{ url_for('main.viz_video_frame', name=project.name, video_name=video_name) }}">
+        </div>
+    </div>
+    {% else %}
+    <div class="col-12">
+        <p class="text-muted">No videos uploaded yet.</p>
+    </div>
+    {% endfor %}
+</div>
+
+<p class="text-muted mt-2"><small>If no skeleton is visible, run keypoint extraction first.</small></p>
+{% endblock %}

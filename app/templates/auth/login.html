@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container d-flex justify-content-center align-items-center flex-grow-1">
+    <div class="card shadow-sm p-4 auth-card" style="max-width: 920px; width: 100%;">
+        <div class="row g-4 align-items-stretch">
+            <div class="col-lg-5">
+                <div class="auth-panel auth-panel-brand h-100">
+                    <span class="auth-eyebrow">DxTonia Web</span>
+                    <h2 class="fw-bold mt-3 mb-3">Video-based support for detecting leg dystonia in cerebral palsy.</h2>
+                    <p class="auth-copy mb-0">DxTonia is open-source software developed to identify leg dystonia from seated-task videos of children with cerebral palsy, based on expert-cited movement features and variability-focused analysis.</p>
+                </div>
+            </div>
+            <div class="col-lg-7">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <div class="auth-panel h-100">
+                            <div class="mb-4">
+                                <h3 class="h4 fw-bold mb-1">Login</h3>
+                                <p class="text-muted mb-0">Access your projects and workflow history.</p>
+                            </div>
+
+                            <form method="POST" action="{{ url_for('main.login') }}" class="d-grid gap-3">
+                                {% include "_csrf_input.html" %}
+                                <div>
+                                    <label for="loginEmail" class="form-label">Email</label>
+                                    <input type="email" class="form-control" id="loginEmail" name="email" required autofocus autocomplete="email">
+                                </div>
+                                <div>
+                                    <label for="loginPassword" class="form-label">Password</label>
+                                    <input type="password" class="form-control" id="loginPassword" name="password" required autocomplete="current-password">
+                                </div>
+                                <button type="submit" class="btn btn-primary w-100">Login</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <div class="col-md-6">
+                        <div class="auth-panel h-100">
+                            <div class="mb-4">
+                                <h3 class="h4 fw-bold mb-1">Create account</h3>
+                                <p class="text-muted mb-0">Local email-based credentials stored in SQLite.</p>
+                            </div>
+
+                            <form method="POST" action="{{ url_for('main.register') }}" class="d-grid gap-3">
+                                {% include "_csrf_input.html" %}
+                                <div>
+                                    <label for="registerEmail" class="form-label">Email</label>
+                                    <input type="email" class="form-control" id="registerEmail" name="email" required autocomplete="email">
+                                </div>
+                                <div>
+                                    <label for="registerPassword" class="form-label">Password</label>
+                                    <input type="password" class="form-control" id="registerPassword" name="password" required autocomplete="new-password">
+                                    <div class="form-text">At least {{ config.PASSWORD_MIN_LENGTH }} characters with letters and numbers.</div>
+                                </div>
+                                <div>
+                                    <label for="confirmPassword" class="form-label">Confirm password</label>
+                                    <input type="password" class="form-control" id="confirmPassword" name="confirm_password" required autocomplete="new-password">
+                                </div>
+                                <button type="submit" class="btn btn-outline-light w-100">Create account</button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

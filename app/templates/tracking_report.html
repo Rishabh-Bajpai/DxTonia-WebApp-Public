@@ -1,0 +1,311 @@
+{% extends "project_base.html" %}
+
+{% block step_title %}Tracking Quality Report - {{ video_name }}{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+    const TRACKING_REPORT_URL = {{ url_for('main.tracking_report', name=project.name, video_name=video_name)|tojson }};
+    const PROJECT_NAME = {{ project.name|tojson }};
+    const CURRENT_VIDEO_NAME = {{ video_name|tojson }};
+
+    document.addEventListener('DOMContentLoaded', function() {
+        const reportContainer = document.getElementById('reportContainer');
+
+        // Event delegation: the report body (including the "Select Different
+        // Subject" button) only exists after the fetch below renders it.
+        reportContainer.addEventListener('click', function (event) {
+            if (event.target.closest('#patientSelectBtn')) {
+                const reportDataEl = reportContainer.querySelector('.report-data');
+                if (reportDataEl) {
+                    openPatientSelectionModal(JSON.parse(reportDataEl.textContent));
+                }
+                return;
+            }
+            const personButton = event.target.closest('[data-pid]');
+            if (personButton) {
+                selectSubject(personButton.getAttribute('data-pid'), personButton);
+            }
+        });
+
+        // The confirmation button lives in the static modal footer.
+        document.getElementById('confirmPatientSelect').addEventListener('click', function () {
+            const subjectSelect = document.querySelector('#patientSelectModal #subjectSelect');
+            const autoSelect = document.querySelector('#patientSelectModal #autoSelect');
+            const reportDataEl = reportContainer.querySelector('.report-data');
+            const reportData = reportDataEl ? JSON.parse(reportDataEl.textContent) : {};
+            let personId = null;
+            if (autoSelect && autoSelect.checked && reportData.recommended_patient_id != null) {
+                personId = reportData.recommended_patient_id;
+            } else if (subjectSelect) {
+                personId = subjectSelect.value;
+            }
+            if (personId === null || personId === undefined || personId === '') {
+                alert('Please select a person first.');
+                return;
+            }
+            selectSubject(personId, this);
+        });
+
+        // Fetch tracking report (URL built server-side so project/video names
+        // with spaces, quotes, or # are encoded correctly).
+        fetch(TRACKING_REPORT_URL)
+            .then(r => r.json())
+            .then(data => {
+                if (data.error) {
+                    reportContainer.innerHTML = `
+                        <div class="alert alert-warning">
+                            <h5 class="alert-heading">No Tracking Data</h5>
+                            <p>${escapeHtml(data.message)}</p>
+                            <a href="{{ url_for('main.project_keypoints', name=project.name) }}" class="btn btn-primary" title="Keypoint extraction means finding body landmarks in each video frame.">
+                                Go to Keypoint Extraction Step
+                            </a>
+                        </div>
+                    `;
+                    return;
+                }
+
+                renderTrackingReport(data);
+            })
+            .catch(err => {
+                reportContainer.innerHTML = `
+                    <div class="alert alert-danger">
+                        Error loading tracking report: ${escapeHtml(err.message)}
+                    </div>
+                `;
+            });
+    });
+
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+    const QUALITY_SCORE_HINT = 'This score tells how well the app could keep track of this person through the video. Higher is better.';
+    const SUBJECT_HINT = 'Subject of interest means the person you want the app to analyze.';
+    const FRAMES_HINT = 'Frames are moments in the video. This shows how often this person was seen.';
+    const STATUS_HINT = 'Status is a simple reliability label for tracking results.';
+    const WARNINGS_HINT = 'Warnings are issues that may reduce result reliability.';
+    const GAP_HINT = 'A gap is a part of the video where the app temporarily lost the person.';
+    const AUTO_SELECT_HINT = 'When enabled, the app automatically picks the most reliable person.';
+
+    function renderTrackingReport(report) {
+        const warningsHtml = report.warnings ?
+            `<div class="mb-3">
+                <h6 class="text-warning" title="${WARNINGS_HINT}">Warnings:</h6>
+                <ul class="mb-0">
+                    ${report.warnings.map(w => `<li>${w}</li>`).join('')}
+                </ul>
+            </div>` : '';
+
+        const qualityScoreHtml = report.quality_score ?
+            `<div class="mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <strong>Overall Quality Score:</strong>
+                    <span class="badge ${report.quality_score >= 70 ? 'bg-success' : report.quality_score >= 40 ? 'bg-warning' : 'bg-danger'}" title="${QUALITY_SCORE_HINT}">
+                        ${report.quality_score}/100
+                    </span>
+                </div>
+                <small class="text-muted">Higher is better. Score above 80 is recommended for reliable analysis.</small>
+            </div>` : '';
+
+        const personsHtml = report.persons_detected.map((person, idx) => `
+            <div class="border rounded p-3 mb-2 ${person.status === 'POOR' ? 'border-warning' : ''}">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <strong title="${SUBJECT_HINT}">Subject ID ${person.person_id}</strong>
+                    <span class="badge ${person.status === 'GOOD' ? 'bg-success' : person.status === 'ACCEPTABLE' ? 'bg-warning' : 'bg-danger'}" title="${STATUS_HINT}">
+                        ${person.status}
+                    </span>
+                </div>
+                <div class="mb-2">
+                    <span class="badge bg-info" title="${FRAMES_HINT}">Frames: ${person.frames_seen}/${report.total_frames}</span>
+                    <span class="badge bg-dark" title="${QUALITY_SCORE_HINT}">Quality: ${person.quality_score}</span>
+                </div>
+                ${person.long_gap_details.length > 0 ? `
+                <div class="text-danger small mb-2">
+                    <strong title="${GAP_HINT}">${person.long_gap_details.length} long gap(s) detected:</strong>
+                    <ul class="mb-0">
+                        ${person.long_gap_details.slice(0, 5).map(g => `
+                            <li title="${GAP_HINT}">Frames ${g.start+1}-${g.end} (${g.length} frames)</li>
+                        `).join('')}
+                    </ul>
+                </div>
+                ` : ''}
+                <div class="text-muted small">
+                    <strong>Recommendations:</strong><br>
+                    ${person.recommendations.map(r => `- ${r}`).join('<br>')}
+                </div>
+                ${person.status === 'GOOD' || person.status === 'ACCEPTABLE' ? `
+                <button class="btn btn-sm btn-outline-success mt-2" data-pid="${person.person_id}" title="${SUBJECT_HINT}">
+                    Select as Subject of Interest
+                </button>
+                ` : `
+                <button class="btn btn-sm btn-outline-warning mt-2" data-pid="${person.person_id}" title="${WARNINGS_HINT}">
+                    Select Anyway (with warnings)
+                </button>
+                `}
+            </div>
+        `).join('');
+
+        const recommendationsHtml = report.persons_detected.length > 1 ?
+            `<div class="alert alert-info mt-3">
+                <h6 class="alert-heading">Recommendations</h6>
+                <p class="mb-0">Based on tracking quality, the app recommends selecting Subject ID <strong title="${SUBJECT_HINT}">${report.recommended_patient_id}</strong> as the subject of interest.</p>
+            </div>` : '';
+
+        reportContainer.innerHTML = `
+            <div class="report-data" contenteditable="false">${escapeHtml(JSON.stringify(report, null, 2))}</div>
+            ${warningsHtml}
+            ${qualityScoreHtml}
+            <h5 class="mb-3" title="People detected means how many people were found in the video.">Detected Persons</h5>
+            <div id="personsContainer">
+                ${personsHtml}
+            </div>
+            ${recommendationsHtml}
+
+            <div class="mt-4">
+                <button id="patientSelectBtn" class="btn btn-primary" title="${SUBJECT_HINT}">
+                    Select Different Subject
+                </button>
+                <a href="{{ url_for('main.project_manage', name=project.name) }}" class="btn btn-secondary">
+                    ← Back to Manage
+                </a>
+            </div>
+        `;
+    }
+
+    function selectSubject(personId, btn) {
+        const originalText = btn ? btn.innerHTML : '';
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Saving...';
+        }
+        // CSRF headers for same-origin POST fetch calls are injected by base.html.
+        fetch(`/project/${encodeURIComponent(PROJECT_NAME)}/select_patient/${encodeURIComponent(personId)}?video_name=${encodeURIComponent(CURRENT_VIDEO_NAME)}`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+            .then(r => r.json())
+            .then(result => {
+                if (result.success) {
+                    alert(result.message);
+                    window.location.reload();
+                } else {
+                    alert('Error: ' + (result.error || 'selection failed'));
+                    if (btn) {
+                        btn.disabled = false;
+                        btn.innerHTML = originalText;
+                    }
+                }
+            })
+            .catch(err => {
+                alert('Error selecting subject: ' + err.message);
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = originalText;
+                }
+            });
+    }
+
+    function openPatientSelectionModal(reportData) {
+        const patientSelectModal = document.getElementById('patientSelectModal');
+        const modalContent = patientSelectModal.querySelector('.modal-body');
+        modalContent.innerHTML = `
+            <div class="text-center mb-4">
+                <h4 title="${SUBJECT_HINT}">Select Subject of Interest</h4>
+                <p class="text-muted">Choose which detected person should be analyzed for dystonia.</p>
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Current Subject Selection:</label>
+                <div class="p-3 bg-light rounded">
+                    <small class="text-muted" title="${SUBJECT_HINT}">Subject ID: ${reportData.recommended_patient_id ?? 'N/A'}</small><br>
+                    <small class="text-muted" title="${QUALITY_SCORE_HINT}">Quality Score: ${reportData.quality_score || 'N/A'}</small>
+                </div>
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="subjectSelect">Select a Person:</label>
+                <select class="form-select bg-dark text-light border-secondary" id="subjectSelect">
+                    ${(reportData.persons_detected || []).map(p =>
+                        `<option value="${p.person_id}">Subject ID ${p.person_id}</option>`
+                    ).join('')}
+                </select>
+            </div>
+            ${reportData.warnings ? `
+            <div class="alert alert-warning">
+                    <h6 class="alert-heading" title="${WARNINGS_HINT}">Please Review:</h6>
+                    <ul>
+                        ${reportData.warnings.map(w => `<li>${w}</li>`).join('')}
+                    </ul>
+                </div>
+            ` : ''}
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="checkbox" id="autoSelect" checked>
+                <label class="form-check-label" for="autoSelect" title="${AUTO_SELECT_HINT}">
+                    Auto-select best person based on quality
+                </label>
+            </div>
+        `;
+
+        modalContent.querySelector('#autoSelect').addEventListener('change', function() {
+            const options = modalContent.querySelectorAll('option');
+            if (this.checked) {
+                options.forEach(opt => opt.disabled = true);
+                if (options.length > 0) {
+                    options[0].disabled = false;  // Enable first option
+                }
+            } else {
+                options.forEach(opt => opt.disabled = false);
+            }
+        });
+        bootstrap.Modal.getOrCreateInstance(patientSelectModal).show();
+    }
+</script>
+{% endblock %}
+
+{% block step_content %}
+<div class="container-fluid px-4">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{{ url_for('main.index') }}">Projects</a></li>
+            <li class="breadcrumb-item"><a href="{{ url_for('main.project_dashboard', name=project.name) }}">{{ project.name }}</a></li>
+            <li class="breadcrumb-item active">Tracking Report - {{ video_name }}</li>
+        </ol>
+    </nav>
+
+    <div class="card bg-dark text-light border-secondary">
+        <div class="card-header border-secondary">
+            <h5 class="mb-0" title="Tracking quality means how reliably the app followed the same person through the video.">Tracking Quality Report</h5>
+        </div>
+        <div class="card-body">
+            <div class="report-loading" id="reportContainer">
+                <div class="text-center py-5">
+                    <div class="spinner-border text-info mb-3" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="text-muted">Loading tracking report...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mt-3">
+        <a href="{{ url_for('main.project_manage', name=project.name) }}" class="btn btn-secondary">
+            ← Back to Manage
+        </a>
+    </div>
+</div>
+
+<!-- Subject of Interest Selection Modal -->
+<div class="modal fade" id="patientSelectModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content bg-dark text-light border-secondary">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title" title="Subject of interest means the person you want the app to analyze.">Select Subject of Interest</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body"></div>
+            <div class="modal-footer border-secondary">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" id="confirmPatientSelect">Confirm Selection</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

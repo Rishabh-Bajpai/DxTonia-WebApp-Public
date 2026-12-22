@@ -1,0 +1,352 @@
+{% extends "project_base.html" %}
+
+{% block step_title %}Manage Videos{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+    document.addEventListener('DOMContentLoaded', function () {
+        const videoInput = document.getElementById('videoInput');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const uploadForm = document.getElementById('uploadForm');
+        const uploadValidationMessage = document.getElementById('uploadValidationMessage');
+        const overlay = document.getElementById('processOverlay');
+        const animContainer = document.getElementById('animationContainer');
+        const terminal = document.getElementById('terminalWindow');
+        const statusBar = document.getElementById('statusBarFill');
+        let uploadStarted = false;
+        const defaultUploadLabel = 'Select files to upload';
+        const maxRequestBytes = Number(uploadForm.dataset.maxRequestBytes || 0);
+        const maxUploadBytesPerFile = Number(uploadForm.dataset.maxUploadBytesPerFile || 0);
+        const maxRequestLabel = uploadForm.dataset.maxRequestLabel || 'configured request limit';
+        const maxUploadLabel = uploadForm.dataset.maxUploadLabel || 'configured per-file limit';
+        const chunkUploadBytes = Number(uploadForm.dataset.chunkUploadBytes || 8 * 1024 * 1024);
+        const chunkUploadLabel = uploadForm.dataset.chunkUploadLabel || '8.0 MB';
+        const PROJECT_NAME = {{ project.name|tojson }};
+        const ENCODED_PROJECT_NAME = encodeURIComponent(PROJECT_NAME);
+
+        document.querySelectorAll('form[data-confirm-message]').forEach(function (form) {
+            form.addEventListener('submit', function (event) {
+                const message = form.dataset.confirmMessage || 'Are you sure?';
+                if (!window.confirm(message)) {
+                    event.preventDefault();
+                }
+            });
+        });
+
+        const showValidationMessage = function (message) {
+            uploadValidationMessage.textContent = message;
+            uploadValidationMessage.classList.remove('d-none');
+        };
+
+        const clearValidationMessage = function () {
+            uploadValidationMessage.textContent = '';
+            uploadValidationMessage.classList.add('d-none');
+        };
+
+        const appendTerminalLine = function (message, isError = false) {
+            const line = document.createElement('div');
+            line.className = `terminal-line${isError ? ' error' : ''}`;
+            line.textContent = message;
+            terminal.appendChild(line);
+            terminal.scrollTop = terminal.scrollHeight;
+        };
+
+        const setOverlayProgress = function (uploadedBytes, totalBytes) {
+            const safeTotal = Math.max(totalBytes || 0, 1);
+            const percentComplete = Math.min(100, (uploadedBytes / safeTotal) * 100);
+            const uploadPercent = document.getElementById('uploadPercent');
+            const waterLevel = document.getElementById('waterLevel');
+            const uploadSize = document.getElementById('uploadSize');
+            if (uploadPercent) uploadPercent.textContent = Math.round(percentComplete) + '%';
+            if (waterLevel) waterLevel.style.height = percentComplete + '%';
+            if (uploadSize) {
+                uploadSize.textContent = `${(uploadedBytes / (1024 * 1024)).toFixed(1)} MB / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB`;
+            }
+        };
+
+        const setUploadSpeed = function (bytesPerSecond) {
+            const uploadSpeed = document.getElementById('uploadSpeed');
+            if (!uploadSpeed) return;
+            if (!Number.isFinite(bytesPerSecond) || bytesPerSecond <= 0) {
+                uploadSpeed.textContent = 'Waiting...';
+                return;
+            }
+            if (bytesPerSecond >= 1024 * 1024) {
+                uploadSpeed.textContent = (bytesPerSecond / (1024 * 1024)).toFixed(2) + ' MB/s';
+                return;
+            }
+            uploadSpeed.textContent = (bytesPerSecond / 1024).toFixed(2) + ' KB/s';
+        };
+
+        const chunkByteLength = function (file, chunkIndex) {
+            const start = chunkIndex * chunkUploadBytes;
+            const end = Math.min(start + chunkUploadBytes, file.size);
+            return Math.max(0, end - start);
+        };
+
+        const uploadedBytesForChunks = function (file, uploadedChunks) {
+            return uploadedChunks.reduce((sum, chunkIndex) => sum + chunkByteLength(file, chunkIndex), 0);
+        };
+
+        const uploadChunk = function (file, uploadId, chunkIndex, onProgress) {
+            return new Promise((resolve, reject) => {
+                const chunkStart = chunkIndex * chunkUploadBytes;
+                const chunkEnd = Math.min(chunkStart + chunkUploadBytes, file.size);
+                const chunkBlob = file.slice(chunkStart, chunkEnd);
+                const formData = new FormData();
+                formData.append('chunk', chunkBlob, file.name + `.part-${chunkIndex}`);
+                formData.append('chunkIndex', String(chunkIndex));
+
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', `/project/${ENCODED_PROJECT_NAME}/uploads/${encodeURIComponent(uploadId)}/chunk`, true);
+                xhr.responseType = 'json';
+
+                xhr.upload.onprogress = function (event) {
+                    if (!event.lengthComputable) return;
+                    onProgress(event.loaded);
+                };
+
+                xhr.onload = function () {
+                    if (xhr.status >= 200 && xhr.status < 300) {
+                        resolve(xhr.response);
+                        return;
+                    }
+                    if (xhr.status === 413) {
+                        const appOrigin = xhr.getResponseHeader('X-DxTonia-Error-Origin') === 'app';
+                        if (appOrigin) {
+                            reject(new Error(`Upload failed! This batch is larger than the ${maxRequestLabel} request limit. Upload fewer files at once and try again.`));
+                            return;
+                        }
+                        reject(new Error('Upload failed! The upload was rejected before it reached the app. A proxy, CDN, or gateway in front of the app may have a lower file-size limit.'));
+                        return;
+                    }
+                    reject(new Error((xhr.response && xhr.response.error) || `Upload failed! Server returned ${xhr.status}`));
+                };
+
+                xhr.onerror = function () {
+                    reject(new Error('Upload failed! Network error.'));
+                };
+
+                xhr.send(formData);
+            });
+        };
+
+        const initUpload = async function (file) {
+            const response = await fetch(`/project/${ENCODED_PROJECT_NAME}/uploads/init`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                },
+                body: JSON.stringify({
+                    filename: file.name,
+                    fileSize: file.size,
+                    chunkSize: chunkUploadBytes,
+                    totalChunks: Math.ceil(file.size / chunkUploadBytes),
+                }),
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload.success) {
+                throw new Error(payload.error || 'Unable to initialize upload.');
+            }
+            return payload.upload;
+        };
+
+        const finalizeUpload = async function (uploadId) {
+            const response = await fetch(`/project/${ENCODED_PROJECT_NAME}/uploads/${encodeURIComponent(uploadId)}/finalize`, {
+                method: 'POST',
+                headers: {
+                    'Accept': 'application/json',
+                },
+            });
+            const payload = await response.json();
+            if (!response.ok || !payload.success) {
+                throw new Error(payload.error || 'Unable to finalize upload.');
+            }
+            return payload;
+        };
+
+        const startOverlay = function (totalBytes) {
+            overlay.classList.add('active');
+            animContainer.innerHTML = `
+                <div class="d-flex align-items-end mb-4">
+                    <div class="anim-glass me-3">
+                        <div class="anim-water" id="waterLevel" style="height: 0%"></div>
+                    </div>
+                    <div class="d-flex align-items-center">
+                        <div id="uploadPercent" class="fw-bold me-4" style="font-size: 5rem; line-height: 1;">0%</div>
+                        <div class="text-start text-white-50 text-nowrap" style="font-size: 1rem; line-height: 1.5;">
+                            <div id="uploadSpeed" class="fw-bold text-info mb-1">Waiting...</div>
+                            <div id="uploadSize">0.0 MB / ${(totalBytes / (1024 * 1024)).toFixed(1)} MB</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+            terminal.innerHTML = `<div class="terminal-line">Initializing chunked upload (${chunkUploadLabel} per request)...</div>`;
+            statusBar.className = 'status-bar-fill loading';
+            setOverlayProgress(0, totalBytes);
+            setUploadSpeed(0);
+        };
+
+        const uploadFiles = async function (selectedFiles) {
+            const totalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+            let completedQueueBytes = 0;
+            const queueStartTime = Date.now();
+
+            startOverlay(totalBytes);
+
+            for (let fileIndex = 0; fileIndex < selectedFiles.length; fileIndex += 1) {
+                const file = selectedFiles[fileIndex];
+                appendTerminalLine(`Preparing ${file.name} (${fileIndex + 1}/${selectedFiles.length})...`);
+                const upload = await initUpload(file);
+                const uploadedChunks = new Set(upload.uploadedChunks || []);
+                let uploadedFileBytes = uploadedBytesForChunks(file, Array.from(uploadedChunks));
+
+                if (uploadedChunks.size > 0) {
+                    appendTerminalLine(`Resuming ${file.name} from chunk ${uploadedChunks.size + 1} of ${upload.totalChunks}.`);
+                }
+
+                setOverlayProgress(completedQueueBytes + uploadedFileBytes, totalBytes);
+
+                for (let chunkIndex = 0; chunkIndex < upload.totalChunks; chunkIndex += 1) {
+                    if (uploadedChunks.has(chunkIndex)) continue;
+                    const chunkSize = chunkByteLength(file, chunkIndex);
+                    appendTerminalLine(`Uploading ${file.name}: chunk ${chunkIndex + 1}/${upload.totalChunks}...`);
+                    const chunkStartTime = Date.now();
+
+                    await uploadChunk(file, upload.uploadId, chunkIndex, (chunkLoaded) => {
+                        const elapsedSeconds = Math.max((Date.now() - chunkStartTime) / 1000, 0.001);
+                        setUploadSpeed(chunkLoaded / elapsedSeconds);
+                        setOverlayProgress(completedQueueBytes + uploadedFileBytes + chunkLoaded, totalBytes);
+                    });
+
+                    uploadedChunks.add(chunkIndex);
+                    uploadedFileBytes += chunkSize;
+                    const overallElapsedSeconds = Math.max((Date.now() - queueStartTime) / 1000, 0.001);
+                    setUploadSpeed((completedQueueBytes + uploadedFileBytes) / overallElapsedSeconds);
+                    setOverlayProgress(completedQueueBytes + uploadedFileBytes, totalBytes);
+                }
+
+                appendTerminalLine(`Finalizing ${file.name}...`);
+                await finalizeUpload(upload.uploadId);
+                appendTerminalLine(`Finished ${file.name}.`);
+                completedQueueBytes += file.size;
+                setOverlayProgress(completedQueueBytes, totalBytes);
+            }
+
+            statusBar.className = 'status-bar-fill success';
+            appendTerminalLine('All selected files uploaded successfully.');
+            window.location.href = `${window.location.pathname}?success=1`;
+        };
+
+        uploadBtn.textContent = defaultUploadLabel;
+
+        videoInput.addEventListener('change', function () {
+            if (this.files && this.files.length > 0) {
+                clearValidationMessage();
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Uploading...';
+                if (!uploadStarted) {
+                    uploadStarted = true;
+                    uploadForm.requestSubmit();
+                }
+            } else {
+                uploadBtn.disabled = true;
+                uploadStarted = false;
+                uploadBtn.textContent = defaultUploadLabel;
+            }
+        });
+
+        // 2. Handle Upload with Progress
+        uploadForm.addEventListener('submit', async function (e) {
+            e.preventDefault();
+
+            if (!videoInput.files || videoInput.files.length === 0) {
+                uploadStarted = false;
+                uploadBtn.disabled = true;
+                uploadBtn.textContent = defaultUploadLabel;
+                return;
+            }
+
+            const selectedFiles = Array.from(videoInput.files);
+            const oversizedFile = selectedFiles.find((file) => maxUploadBytesPerFile > 0 && file.size > maxUploadBytesPerFile);
+            if (oversizedFile) {
+                uploadStarted = false;
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Retry upload';
+                showValidationMessage(`"${oversizedFile.name}" is too large. Per-file limit is ${maxUploadLabel}.`);
+                return;
+            }
+
+            clearValidationMessage();
+
+            try {
+                await uploadFiles(selectedFiles);
+            } catch (error) {
+                uploadStarted = false;
+                uploadBtn.disabled = false;
+                uploadBtn.textContent = 'Retry upload';
+                statusBar.className = 'status-bar-fill error';
+                appendTerminalLine(error.message || 'Upload failed! Network error.', true);
+            }
+        });
+    });
+</script>
+{% endblock %}
+
+{% block step_content %}
+<div class="mb-4">
+    <h5>Upload New Videos</h5>
+    <form action="{{ url_for('main.upload_video', name=project.name) }}" method="post" enctype="multipart/form-data"
+        id="uploadForm" data-max-request-bytes="{{ max_request_bytes }}" data-max-request-label="{{ max_request_label }}"
+        data-max-upload-bytes-per-file="{{ max_upload_bytes_per_file }}" data-max-upload-label="{{ max_upload_label }}"
+        data-chunk-upload-bytes="{{ chunk_upload_bytes }}" data-chunk-upload-label="{{ chunk_upload_label }}">
+        {% include "_csrf_input.html" %}
+        <label for="videoInput" class="form-label text-muted small">Only `.mp4`, `.mov`, `.avi`, and `.m4v` allowed. Upload starts automatically after selection.</label>
+        <div class="text-muted small mb-2">Note: Please upload face-blurred videos (e.g., preprocessed with SecurePose) for clinical or identifiable recordings. This reference web app does not perform automatic face blurring.</div>
+        <div class="text-muted small mb-2">Per-file limit: {{ max_upload_label }} | Per-request limit: {{ max_request_label }} | Chunk size: {{ chunk_upload_label }}</div>
+        <div class="input-group">
+            <input class="form-control bg-dark text-light border-secondary" type="file" id="videoInput" name="videos"
+                multiple required>
+            <button class="btn btn-primary" type="submit" id="uploadBtn" disabled>Select files to upload</button>
+        </div>
+        <div id="uploadValidationMessage" class="text-danger small mt-2 d-none"></div>
+    </form>
+</div>
+
+<hr class="border-secondary my-4">
+
+<div class="mb-4">
+    <h5>Uploaded Videos</h5>
+    {% if videos %}
+    <div class="table-responsive">
+        <table class="table table-dark table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>Filename</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for video in videos %}
+                <tr>
+                    <td>{{ video }}</td>
+                    <td class="text-end">
+                        <form action="{{ url_for('main.delete_video', name=project.name, filename=video) }}"
+                            method="POST" style="display: inline-block;"
+                            data-confirm-message="Are you sure you want to delete this video?">
+                            {% include "_csrf_input.html" %}
+                            <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p class="text-muted">No videos uploaded yet.</p>
+    {% endif %}
+</div>
+
+{% endblock %}

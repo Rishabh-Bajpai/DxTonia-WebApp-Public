@@ -1,0 +1,135 @@
+{% extends "project_base.html" %}
+
+{% block step_title %}Gap Analysis - {{ video_name }}{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+    document.addEventListener('DOMContentLoaded', function() {
+        const reportContainer = document.getElementById('reportContainer');
+
+        // Fetch gap analysis report (URL built server-side so project/video
+        // names with spaces, quotes, or # are encoded correctly).
+        const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+        const GAP_ANALYSIS_URL = {{ url_for('main.gap_analysis', name=project.name, video_name=video_name)|tojson }};
+        const PATIENT_SELECTION_URL = {{ url_for('main.patient_selection', name=project.name, video_name=video_name)|tojson }};
+        fetch(GAP_ANALYSIS_URL)
+            .then(r => r.json())
+            .then(data => {
+                if (data.error) {
+                    reportContainer.innerHTML = `
+                        <div class="alert alert-warning">
+                            <h5 class="alert-heading">No Gap Data</h5>
+                            <p>${escapeHtml(data.message)}</p>
+                            <a href="{{ url_for('main.project_keypoints', name=project.name) }}" class="btn btn-primary" title="Keypoint extraction means finding body landmarks in each video frame.">
+                                Go to Keypoint Extraction
+                            </a>
+                        </div>
+                    `;
+                    return;
+                }
+                renderGapAnalysis(data);
+            })
+            .catch(err => {
+                reportContainer.innerHTML = `
+                    <div class="alert alert-danger">
+                        Error loading gap analysis: ${escapeHtml(err.message)}
+                    </div>
+                `;
+            });
+    });
+
+    function renderGapAnalysis(report) {
+        const subjectHint = 'Subject of interest means the person you want the app to analyze.';
+        const framesHint = 'Frames are moments in the video. This shows where tracking happened.';
+        const gapHint = 'A gap is a part of the video where the app temporarily lost the person.';
+
+        // person_gaps maps each subject ID to a summary object
+        // {person_id, frames_seen, total_frames, long_gaps, quality_score}.
+        const personEntries = Object.entries(report.person_gaps || {});
+        const allPersonsHtml = personEntries.map(([pid, summary]) => {
+            const info = summary || {};
+            const longGapCount = Number(info.long_gaps) || 0;
+            const hasLongGaps = longGapCount > 0;
+            const framesSeen = info.frames_seen ?? 'N/A';
+            const totalFrames = info.total_frames ?? report.total_frames ?? 'N/A';
+            const qualityScore = info.quality_score ?? 'N/A';
+            return `
+                <div class="border rounded p-3 mb-3 ${hasLongGaps ? 'border-danger' : ''}">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <strong title="${subjectHint}">Subject ID ${pid}</strong>
+                        ${hasLongGaps ? '<span class="badge bg-danger" title="' + gapHint + '">Has Long Gaps</span>' : '<span class="badge bg-success" title="' + gapHint + '">No Long Gaps</span>'}
+                    </div>
+                    <div class="text-muted small mb-2" title="${framesHint}">
+                        Frames Seen: ${framesSeen} / ${totalFrames}<br>
+                        Long Gaps: ${longGapCount}<br>
+                        Quality Score: ${qualityScore}
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        const recommendationsHtml = report.person_gaps ? `
+            <div class="alert alert-info mt-3">
+                <h6 class="alert-heading">Recommendations</h6>
+                <ul>
+                    ${personEntries.map(([pid, summary]) => {
+                        const longGapCount = Number((summary || {}).long_gaps) || 0;
+                        return longGapCount > 0 ? `<li title="${gapHint}">Subject ID ${pid} has ${longGapCount} long gap(s) - consider manual patient selection or gap interpolation</li>` : '';
+                    }).join('')}
+                    ${personEntries.length === 0 ? '<li>No significant gaps detected in any tracked person.</li>' : ''}
+                </ul>
+            </div>
+        ` : '';
+
+        reportContainer.innerHTML = `
+            <div class="report-data" contenteditable="false">${escapeHtml(JSON.stringify(report, null, 2))}</div>
+            <h5 class="mb-3" title="${gapHint}">Gap Analysis</h5>
+            ${allPersonsHtml}
+            ${recommendationsHtml}
+
+            <div class="mt-4">
+                <a href="${PATIENT_SELECTION_URL}" class="btn btn-primary" title="${subjectHint}">
+                    Select Subject of Interest for This Video
+                </a>
+                <a href="{{ url_for('main.project_manage', name=project.name) }}" class="btn btn-secondary">
+                    ← Back to Manage
+                </a>
+            </div>
+        `;
+    }
+</script>
+{% endblock %}
+
+{% block step_content %}
+<div class="container-fluid px-4">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{{ url_for('main.index') }}">Projects</a></li>
+            <li class="breadcrumb-item"><a href="{{ url_for('main.project_dashboard', name=project.name) }}">{{ project.name }}</a></li>
+            <li class="breadcrumb-item active">Gap Analysis - {{ video_name }}</li>
+        </ol>
+    </nav>
+
+    <div class="card bg-dark text-light border-secondary">
+        <div class="card-header border-secondary">
+            <h5 class="mb-0" title="A gap is a part of the video where the app temporarily lost the person.">Gap Analysis Report</h5>
+        </div>
+        <div class="card-body">
+            <div class="report-loading" id="reportContainer">
+                <div class="text-center py-5">
+                    <div class="spinner-border text-info mb-3" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="text-muted">Loading gap analysis...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="mt-3">
+        <a href="{{ url_for('main.project_manage', name=project.name) }}" class="btn btn-secondary">
+            ← Back to Manage
+        </a>
+    </div>
+</div>
+{% endblock %}

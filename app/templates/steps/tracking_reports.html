@@ -1,0 +1,172 @@
+{% extends "project_base.html" %}
+
+{% block step_title %}All Tracking Reports{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+    document.addEventListener('DOMContentLoaded', function() {
+        const reportsContainer = document.getElementById('reportsContainer');
+
+        // Fetch all reports (URL built server-side so project names with
+        // spaces, quotes, or # are encoded correctly).
+        const REPORTS_URL = {{ url_for('main.project_tracking_report', name=project.name)|tojson }};
+        // Row action URLs: url_for builds the project prefix safely, then the
+        // video file name is encoded client-side.
+        const REPORT_PAGE_TEMPLATE = {{ url_for('main.view_tracking_report', name=project.name, video_name='__VIDEO__')|tojson }};
+        const SELECT_PAGE_TEMPLATE = {{ url_for('main.patient_selection', name=project.name, video_name='__VIDEO__')|tojson }};
+        const GAPS_PAGE_TEMPLATE = {{ url_for('main.gap_analysis_view', name=project.name, video_name='__VIDEO__')|tojson }};
+        const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+        const pageUrl = (template, videoName) => template.replace('__VIDEO__', encodeURIComponent(videoName));
+        fetch(REPORTS_URL)
+            .then(r => r.json())
+            .then(data => {
+                if (!data || Object.keys(data).length === 0) {
+                    reportsContainer.innerHTML = `
+                        <div class="alert alert-info">
+                            <h5 class="alert-heading">No Reports Available</h5>
+                            <p>No tracking quality reports available for any videos. Process keypoint extraction first.</p>
+                            <a href="{{ url_for('main.project_keypoints', name=project.name) }}" class="btn btn-primary" title="Keypoint extraction means finding body landmarks in each video frame.">
+                                Go to Keypoint Extraction
+                            </a>
+                        </div>
+                    `;
+                    return;
+                }
+
+                renderAllReports(data);
+            })
+            .catch(err => {
+                reportsContainer.innerHTML = `
+                    <div class="alert alert-danger">
+                        Error loading reports: ${escapeHtml(err.message)}
+                    </div>
+                `;
+            });
+    });
+
+    function renderAllReports(reports) {
+        const qualityScoreHint = 'This score tells how well the app could keep track of this person through the video. Higher is better.';
+        const qualityStatusHint = 'Tracking quality means how reliably the app followed the same person through the video.';
+        const framesHint = 'Frames are moments in the video. This shows how long the video is in frame count.';
+        const personsDetectedHint = 'People detected means how many people were found in the video.';
+        const subjectHint = 'Subject of interest means the person you want the app to analyze.';
+        const warningsHint = 'Warnings are issues that may reduce result reliability.';
+        const gapHint = 'Gap analysis shows parts of the video where tracking was temporarily lost.';
+
+        const reportsHtml = Object.entries(reports).map(([video_name, report], idx) => {
+            const qualityScore = report.quality_score;
+            const statusClass = qualityScore >= 70 ? 'bg-success' : qualityScore >= 40 ? 'bg-warning' : 'bg-danger';
+            const statusText = qualityScore >= 70 ? 'Good' : qualityScore >= 40 ? 'Acceptable' : 'Poor';
+            const personsCount = Array.isArray(report.persons_detected) ? report.persons_detected.length : (report.persons_detected || 0);
+            const recommendedId = report.recommended_patient_id ?? 'N/A';
+
+            return `
+                <tr>
+                    <td>
+                        <strong>${escapeHtml(video_name)}</strong><br>
+                        <small class="text-muted" title="${framesHint}">Total Frames: ${report.total_frames || 'N/A'}</small>
+                    </td>
+                    <td>
+                        <span class="badge ${statusClass}" title="${qualityStatusHint}">${statusText}</span>
+                        ${qualityScore ? `<span class="badge bg-secondary" title="${qualityScoreHint}">${qualityScore}/100</span>` : ''}
+                    </td>
+                    <td>
+                        <strong title="${personsDetectedHint}">${personsCount}</strong> persons detected<br>
+                        <span title="${subjectHint}">Recommended: Subject ID ${recommendedId}</span>
+                    </td>
+                    <td>${report.warnings ? '<span class="badge bg-warning" title="' + warningsHint + '">' + report.warnings.length + ' warnings</span>' : ''}</td>
+                    <td class="text-end">
+                        <a href="${pageUrl(REPORT_PAGE_TEMPLATE, video_name)}"
+                           class="btn btn-sm btn-outline-primary" title="View Full Report">
+                            Report
+                        </a>
+                        <a href="${pageUrl(SELECT_PAGE_TEMPLATE, video_name)}"
+                           class="btn btn-sm btn-outline-success" title="Select Subject of Interest: choose the person to analyze.">
+                            Select
+                        </a>
+                        <a href="${pageUrl(GAPS_PAGE_TEMPLATE, video_name)}"
+                           class="btn btn-sm btn-outline-info" title="${gapHint}">
+                            Gaps
+                        </a>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        const tableHtml = reportsHtml ? `
+            <div class="table-responsive">
+                <table class="table table-dark table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>Video</th>
+                            <th title="Tracking quality means how reliably the app followed the same person through the video.">Quality Status</th>
+                            <th title="People detected means how many people were found in the video.">Persons Detected</th>
+                            <th title="Warnings are issues that may reduce result reliability.">Warnings</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${reportsHtml}
+                    </tbody>
+                </table>
+            </div>
+        ` : '';
+
+        // The first video is derived from the fetched reports object: no
+        // server-side `videos` variable exists in this template's context.
+        const videoNames = Object.keys(reports || {});
+        const firstVideo = videoNames.length ? videoNames[0] : '';
+        const firstVideoButton = firstVideo ? `
+            <a href="${pageUrl(SELECT_PAGE_TEMPLATE, firstVideo)}"
+               class="btn btn-primary" title="Subject of interest means the person you want the app to analyze.">
+                Select Subject of Interest for First Video
+            </a>
+        ` : '';
+
+        reportsContainer.innerHTML = `
+            <h5 class="mb-3">All Video Reports</h5>
+            ${tableHtml}
+
+            <div class="mt-4">
+                ${firstVideoButton}
+                <a href="{{ url_for('main.project_manage', name=project.name) }}"
+                   class="btn btn-secondary">
+                    ← Back to Manage
+                </a>
+            </div>
+        `;
+    }
+</script>
+{% endblock %}
+
+{% block step_content %}
+<div class="container-fluid px-4">
+    <nav aria-label="breadcrumb">
+        <ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="{{ url_for('main.index') }}">Projects</a></li>
+            <li class="breadcrumb-item"><a href="{{ url_for('main.project_dashboard', name=project.name) }}">{{ project.name }}</a></li>
+            <li class="breadcrumb-item active">All Tracking Reports</li>
+        </ol>
+    </nav>
+
+    <div class="card bg-dark text-light border-secondary">
+        <div class="card-header border-secondary">
+            <h5 class="mb-0">All Video Tracking Reports</h5>
+        </div>
+        <div class="card-body">
+            <div class="text-center py-5" id="reportsContainer">
+                <div class="spinner-border text-info mb-3" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                <p class="text-muted">Loading tracking reports...</p>
+            </div>
+        </div>
+    </div>
+
+    <div class="mt-3">
+        <a href="{{ url_for('main.project_manage', name=project.name) }}" class="btn btn-secondary">
+            ← Back to Manage
+        </a>
+    </div>
+</div>
+{% endblock %}

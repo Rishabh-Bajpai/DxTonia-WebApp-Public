@@ -1,0 +1,14 @@
+flask
+flask-sqlalchemy
+redis
+rq
+sentry-sdk[flask]
+numpy==1.26.4
+pandas
+matplotlib
+opencv-python-headless<4.10
+scikit-learn==1.2.2
+xgboost
+protobuf
+
+coverage

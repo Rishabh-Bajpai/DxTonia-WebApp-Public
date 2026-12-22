@@ -1,0 +1,301 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container-fluid px-0 admin-shell">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+        <div>
+            <p class="admin-eyebrow mb-2">Project Inspection</p>
+            <h1 class="mb-1">{{ project.name }}</h1>
+            <p class="text-muted mb-0">Owner: {{ managed_user.email }} (user #{{ managed_user.id }})</p>
+        </div>
+        <a class="btn btn-outline-light" href="{{ url_for('main.admin_dashboard') }}">Back to Dashboard</a>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-6 col-xl-3">
+            <div class="card admin-metric-card h-100">
+                <div class="card-body">
+                    <div class="admin-metric-label">Project Status</div>
+                    <div class="admin-metric-value admin-metric-value-sm">{{ project.status_label }}</div>
+                    <div class="admin-metric-subtext">Current summary state</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="card admin-metric-card h-100">
+                <div class="card-body">
+                    <div class="admin-metric-label">Videos</div>
+                    <div class="admin-metric-value">{{ project.video_count or 0 }}</div>
+                    <div class="admin-metric-subtext">Uploaded source videos</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="card admin-metric-card h-100 {% if active_run %}admin-metric-card-live{% endif %}">
+                <div class="card-body">
+                    <div class="admin-metric-label">Active Run</div>
+                    <div class="admin-metric-value admin-metric-value-sm">{{ active_run.step or 'None' }}</div>
+                    <div class="admin-metric-subtext text-capitalize">{{ active_run.status or 'Idle' }}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="card admin-metric-card h-100 {% if latest_run and latest_run.status == 'failed' %}admin-metric-card-warning{% endif %}">
+                <div class="card-body">
+                    <div class="admin-metric-label">Latest Run</div>
+                    <div class="admin-metric-value admin-metric-value-sm">{{ latest_run.step or 'None' }}</div>
+                    <div class="admin-metric-subtext text-capitalize">{{ latest_run.status or 'No history yet' }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-xl-7">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header">Project Metadata</div>
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="admin-info-tile h-100">
+                                <div class="admin-info-label">Description</div>
+                                <div class="admin-info-value admin-info-value-sm">{{ project.description or 'No description' }}</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="admin-info-tile h-100">
+                                <div class="admin-info-label">Owner Storage Key</div>
+                                <div class="admin-info-value admin-info-value-sm">{{ managed_user.storage_key }}</div>
+                                <div class="text-muted small mt-2">Created: {{ project.created_at or 'Unknown' }}</div>
+                                <div class="text-muted small">Updated: {{ project.last_update or 'Unknown' }}</div>
+                            </div>
+                        </div>
+                        <div class="col-12">
+                            <div class="admin-info-tile">
+                                <div class="admin-info-label">Project Path</div>
+                                <div class="admin-code-inline">{{ artifact_summary.project_path }}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-5">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header">Workflow Recovery</div>
+                <div class="card-body">
+                    {% set active_step = queue_state_summary.step_name %}
+                    <div class="admin-recovery-actions mb-3">
+                        <form method="post" action="{{ url_for('main.admin_project_cancel_workflow', user_id=managed_user.id, name=project.name) }}" data-confirm-message="Cancel the active workflow job for this project?">
+                            {% include "_csrf_input.html" %}
+                            <button type="submit" class="btn btn-outline-warning btn-sm" {% if not queue_state_summary.can_cancel %}disabled title="Only live queued or running jobs can be cancelled"{% endif %}>Cancel Job</button>
+                        </form>
+                        <form method="post" action="{{ url_for('main.admin_project_requeue_workflow', user_id=managed_user.id, name=project.name) }}" data-confirm-message="Requeue the current workflow step for this project?">
+                            {% include "_csrf_input.html" %}
+                            <button type="submit" class="btn btn-outline-light btn-sm" {% if not queue_state_summary.can_requeue %}disabled title="The project must be clear and have a prior step with uploaded videos"{% endif %}>Requeue Step</button>
+                        </form>
+                        <form method="post" action="{{ url_for('main.admin_project_clear_stale_workflow', user_id=managed_user.id, name=project.name) }}" data-confirm-message="Clear stale workflow state if no live queue job exists?">
+                            {% include "_csrf_input.html" %}
+                            <button type="submit" class="btn btn-outline-danger btn-sm" {% if not queue_state_summary.can_clear_stale %}disabled title="Only stale blocked workflow state can be cleared"{% endif %}>Clear Stale Run</button>
+                        </form>
+                    </div>
+                    <div class="admin-info-tile mb-3">
+                        <div class="admin-info-label">Queue State</div>
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                            <div class="admin-info-value admin-info-value-sm">{{ queue_state_summary.label }}</div>
+                            <span class="badge text-bg-{{ queue_state_summary.variant }}">{{ queue_state_summary.queue_state }}</span>
+                        </div>
+                        <div class="text-muted small">{{ queue_state_summary.summary }}</div>
+                        <div class="text-muted small mt-2">
+                            Recommended action: {{ queue_state_summary.recommendation }}
+                        </div>
+                    </div>
+                    <div class="admin-kv-list">
+                        <div class="admin-kv-item">
+                            <span>Recovery Target</span>
+                            <strong class="text-capitalize">{{ active_step or 'None' }}</strong>
+                        </div>
+                        <div class="admin-kv-item">
+                            <span>Observed Queue Status</span>
+                            <strong class="text-capitalize">{{ queue_inspection.job_status or queue_state_summary.job_status or 'Unavailable' }}</strong>
+                        </div>
+                        <div class="admin-kv-item">
+                            <span>Job ID</span>
+                            <strong class="admin-code-inline admin-code-inline-compact">{{ queue_state_summary.job_id or 'None' }}</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-xl-5">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header">Artifact Summary</div>
+                <div class="card-body">
+                    <div class="admin-artifact-grid">
+                        <div class="admin-artifact-item">
+                            <span>Config</span>
+                            <strong>{{ 'Present' if artifact_summary.config_present else 'Missing' }}</strong>
+                        </div>
+                        <div class="admin-artifact-item">
+                            <span>Workflow State</span>
+                            <strong>{{ 'Present' if artifact_summary.workflow_state_present else 'Missing' }}</strong>
+                        </div>
+                        <div class="admin-artifact-item">
+                            <span>Subject Selection</span>
+                            <strong>{{ 'Present' if artifact_summary.patient_selection_present else 'Missing' }}</strong>
+                        </div>
+                        <div class="admin-artifact-item">
+                            <span>Logs</span>
+                            <strong>{{ 'Present' if artifact_summary.logs_present else 'Missing' }}</strong>
+                        </div>
+                        <div class="admin-artifact-item">
+                            <span>Results CSV</span>
+                            <strong>{{ 'Present' if artifact_summary.results_present else 'Missing' }}</strong>
+                        </div>
+                        <div class="admin-artifact-item">
+                            <span>Results Valid</span>
+                            <strong>{{ 'Yes' if artifact_summary.results_valid else 'No' }}</strong>
+                        </div>
+                        <div class="admin-artifact-item">
+                            <span>Uploaded Videos</span>
+                            <strong>{{ artifact_summary.video_count }}</strong>
+                        </div>
+                        <div class="admin-artifact-item">
+                            <span>Processed Videos</span>
+                            <strong>{{ artifact_summary.processed_video_count }}</strong>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card admin-panel-card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Recent Failure Timeline</span>
+            <span class="badge text-bg-danger">{{ failure_timeline|length }}</span>
+        </div>
+        <div class="card-body">
+            {% if failure_timeline %}
+            <div class="admin-stack-list">
+                {% for failure in failure_timeline %}
+                <div class="admin-stack-item">
+                    <div class="d-flex justify-content-between gap-2">
+                        <strong class="text-capitalize">{{ failure.step }}</strong>
+                        <span class="badge text-bg-danger">{{ failure.source }}</span>
+                    </div>
+                    <div class="text-muted small">{{ failure.finished_at or 'Unknown time' }}</div>
+                    <div class="text-muted small">Category: {{ failure.error_category }}</div>
+                    <div class="text-muted small">Job: <span class="admin-code-inline admin-code-inline-compact">{{ failure.job_id or '-' }}</span></div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-muted mb-0">No failures recorded for this project.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card admin-panel-card mb-4">
+        <div class="card-header">Run History</div>
+        <div class="card-body">
+            {% if workflow_state.run_history %}
+            <div class="table-responsive">
+                <table class="table table-dark admin-project-table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Step</th>
+                            <th>Status</th>
+                            <th>Attempt</th>
+                            <th>Job ID</th>
+                            <th>Queued</th>
+                            <th>Started</th>
+                            <th>Finished</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for run in workflow_state.run_history|reverse %}
+                        <tr>
+                            <td>{{ run.step or 'Unknown' }}</td>
+                            <td><span class="badge text-bg-{% if run.status == 'failed' %}danger{% elif run.status in ['queued', 'running'] %}info{% elif run.status == 'completed' %}success{% else %}secondary{% endif %}">{{ run.status or 'Unknown' }}</span></td>
+                            <td>{{ run.attempt or '-' }}</td>
+                            <td><span class="admin-code-inline">{{ run.job_id or run.run_id or '-' }}</span></td>
+                            <td>{{ run.queued_at or '-' }}</td>
+                            <td>{{ run.started_at or '-' }}</td>
+                            <td>{{ run.finished_at or '-' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="text-muted mb-0">No run history recorded.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-xl-6">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header">Recent Logs</div>
+                <div class="card-body admin-console-body">
+                    {% if recent_log_view and recent_log_view.is_truncated %}
+                    <div class="alert alert-secondary py-2 px-3 small mb-3 project-log-truncation-note">
+                        Showing the latest {{ recent_log_view.shown_lines }} log lines. {{ recent_log_view.omitted_lines }} older line{% if recent_log_view.omitted_lines != 1 %}s{% endif %} hidden to keep the page responsive.
+                    </div>
+                    {% endif %}
+                    {% if recent_logs %}
+                    <pre class="admin-console-text text-success mb-0">{% for log in recent_logs %}{{ log }}{% endfor %}</pre>
+                    {% else %}
+                    <p class="text-muted mb-0">No logs available.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-6">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header">Subject Selection</div>
+                <div class="card-body admin-console-body">
+                    <pre class="admin-console-text text-light mb-0">{{ patient_selection_pretty }}</pre>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-xl-6">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header">Workflow State JSON</div>
+                <div class="card-body admin-console-body">
+                    <pre class="admin-console-text text-light mb-0">{{ workflow_state_pretty }}</pre>
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-6">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header">Results Validation</div>
+                <div class="card-body admin-console-body">
+                    <pre class="admin-console-text text-light mb-0">{{ results_validation_pretty }}</pre>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('form[data-confirm-message]').forEach(function (form) {
+        form.addEventListener('submit', function (event) {
+            if (!window.confirm(form.dataset.confirmMessage || 'Are you sure?')) {
+                event.preventDefault();
+            }
+        });
+    });
+});
+</script>
+{% endblock %}

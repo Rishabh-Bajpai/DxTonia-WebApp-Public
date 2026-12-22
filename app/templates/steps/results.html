@@ -1,0 +1,79 @@
+{% extends "project_base.html" %}
+
+{% block step_title %}Dystonia Detection Results{% endblock %}
+
+{% block step_content %}
+{% if results %}
+<div class="table-responsive">
+    <table class="table table-dark table-striped mb-0 small">
+        <thead>
+            <tr>
+                <th>Video</th>
+                <th>Subject ID</th>
+                <th>Dystonia Detected</th>
+                <th>Severity (GDRS)</th>
+                <th>Summary</th>
+                <th>Analyzed</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for result in results %}
+            <tr>
+                <td title="{{ result.video }}">{{ result.video }}</td>
+                <td>
+                    <span class="badge bg-secondary">Subject ID {{ result.patient_id if result.patient_id is defined else 0
+                        }}</span>
+                </td>
+                <td>
+                    {% if result.detected == 'Yes' %}
+                    <span class="badge bg-danger">Present</span>
+                    {% elif result.detected == 'No' %}
+                    <span class="badge bg-success">Not Present</span>
+                    {% else %}
+                    <span class="badge bg-secondary">Unknown</span>
+                    {% endif %}
+                </td>
+                <td>
+                    {% if result.detected == 'No' or result.severity_score == '0.0' %}
+                    <span class="badge bg-secondary">0.0</span>
+                    {% elif result.severity_score in ('Unavailable', 'N/A', None, '') %}
+                    <span class="text-muted">{{ result.severity_score or 'N/A' }}</span>
+                    {% else %}
+                    <span class="badge bg-warning text-dark">{{ result.severity_score }}</span>
+                    {% endif %}
+                </td>
+                <td class="results-summary-cell">
+                    <div>{{ result.summary }}</div>
+                </td>
+                <td>{{ (result.analyzed_at or '')[:19].replace('T', ' ') if result.analyzed_at else 'Unknown' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<div class="results-actions-row mt-3">
+    <a href="{{ url_for('main.project_workflow', name=project.name) }}" class="btn btn-danger btn-sm process-link"
+        data-animation="anim-dystonia">
+        Run Dystonia Analysis
+    </a>
+    <a href="{{ url_for('main.download_results', name=project.name) }}" class="btn btn-outline-success btn-sm">
+        <i class="bi bi-download me-2"></i>Export Results (CSV)
+    </a>
+    <a href="{{ url_for('main.download_results_pdf', name=project.name) }}" class="btn btn-outline-info btn-sm">
+        <i class="bi bi-file-earmark-pdf me-2"></i>Export Results (PDF)
+    </a>
+    <a href="{{ url_for('main.download_kinematics', name=project.name) }}" class="btn btn-outline-light btn-sm">
+        <i class="bi bi-filetype-csv me-2"></i>Export Kinematics (CSV)
+    </a>
+</div>
+{% else %}
+<p class="text-muted text-center">No results available. Run analysis first.</p>
+<div class="results-actions-row mt-3">
+    <a href="{{ url_for('main.project_workflow', name=project.name) }}" class="btn btn-danger btn-sm process-link"
+        data-animation="anim-dystonia">
+        Run Dystonia Analysis
+    </a>
+</div>
+{% endif %}
+{% endblock %}

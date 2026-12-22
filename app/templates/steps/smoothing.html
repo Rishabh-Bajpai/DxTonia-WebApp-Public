@@ -1,0 +1,42 @@
+{% extends "project_base.html" %}
+
+{% block step_title %}5. Motion Smoothing{% endblock %}
+
+{% block step_content %}
+<p class="text-muted mb-3">Applies smoothing algorithms to reduce noise in keypoint trajectories.</p>
+
+<button type="button" class="btn btn-primary mb-4" data-run-process="smoothing">
+    <i class="bi bi-graph-up"></i> Run Motion Smoothing
+</button>
+
+<h6>Sample Keypoint Trajectory Plots for Nose</h6>
+<div class="row">
+    {% for video in videos %}
+    {% set video_name = video.rsplit('.', 1)[0] %}
+    <div class="col-12 mb-3">
+        <div class="card bg-dark">
+            <div class="card-header">{{ video }}</div>
+            <div class="card-body p-2 position-relative" style="min-height: 200px;">
+                <div id="spinner-{{ loop.index }}" class="position-absolute top-50 start-50 translate-middle">
+                    <div class="spinner-border text-info" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                </div>
+                <img src="{{ url_for('main.viz_smoothing_plot', name=project.name, video_name=video_name) }}"
+                    class="img-fluid smoothing-plot-img" data-spinner-id="spinner-{{ loop.index }}" alt="Smoothing plot" style="opacity: 0; transition: opacity 0.3s; width: 100%;">
+            </div>
+        </div>
+    </div>
+    {% else %}
+    <div class="col-12">
+        <p class="text-muted">No videos uploaded yet.</p>
+    </div>
+    {% endfor %}
+</div>
+
+<p class="text-muted mt-2"><small>
+        <span style="color: #06B6D4;">Cyan = X coordinate</span>,
+        <span style="color: #F472B6;">Pink = Y coordinate</span>.
+        Dashed lines = raw data, Solid lines = smoothed data.
+    </small></p>
+{% endblock %}

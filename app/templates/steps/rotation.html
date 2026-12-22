@@ -1,0 +1,30 @@
+{% extends "project_base.html" %}
+
+{% block step_title %}2. Correct Video Orientation{% endblock %}
+
+{% block step_content %}
+<p class="text-muted mb-3">Corrects video rotation metadata to ensure consistent orientation for processing.</p>
+
+<button type="button" class="btn btn-primary mb-4" data-run-process="correction">
+    <i class="bi bi-arrow-clockwise"></i> Run Rotation Correction
+</button>
+
+<h6>Video Previews</h6>
+<div class="row">
+    {% for video in videos %}
+    {% set video_name = video.rsplit('.', 1)[0] %}
+    <div class="col-6 mb-3">
+        <div class="card bg-dark">
+            <div class="card-header">{{ video }}</div>
+            <img src="{{ url_for('main.viz_video_frame', name=project.name, video_name=video_name, source='original') }}"
+                class="card-img-bottom" alt="Frame preview" style="max-height: 200px; object-fit: contain;">
+        </div>
+    </div>
+    {% else %}
+    <div class="col-12">
+        <p class="text-muted">No videos uploaded yet. Go to <a
+                href="{{ url_for('main.project_manage', name=project.name) }}">Manage Videos</a> to upload.</p>
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}

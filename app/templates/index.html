@@ -1,0 +1,367 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="projects-shell">
+    <form method="get" action="{{ url_for('main.index') }}" class="projects-toolbar mb-4">
+        <input type="hidden" name="page" value="1">
+        <div class="projects-toolbar-intro">
+            <div class="projects-toolbar-copy">
+                <span class="projects-eyebrow">Workspace</span>
+                <h1 class="mb-1">Project Manager</h1>
+                <p class="text-muted mb-0" id="projectsToolbarHint">Manage your video analysis projects.</p>
+            </div>
+            <div class="projects-toolbar-controls">
+                <div class="position-relative projects-search-wrap">
+                    <label class="visually-hidden" for="projectSearchInput">Search projects</label>
+                    <input type="search" class="form-control" id="projectSearchInput"
+                        name="q" value="{{ project_search_query or '' }}"
+                        placeholder="Search by name or description" aria-describedby="projectsToolbarHint projectResultsStatus">
+                </div>
+                <label class="visually-hidden" for="projectSortSelect">Sort projects</label>
+                <select class="form-select projects-control-select" id="projectSortSelect" name="sort" aria-label="Sort projects">
+                    <option value="recent_desc" {% if project_sort == 'recent_desc' %}selected{% endif %}>Recently updated</option>
+                    <option value="created_desc" {% if project_sort == 'created_desc' %}selected{% endif %}>Recently created</option>
+                    <option value="name_asc" {% if project_sort == 'name_asc' %}selected{% endif %}>Name A-Z</option>
+                    <option value="name_desc" {% if project_sort == 'name_desc' %}selected{% endif %}>Name Z-A</option>
+                    <option value="videos_desc" {% if project_sort == 'videos_desc' %}selected{% endif %}>Most videos</option>
+                    <option value="videos_asc" {% if project_sort == 'videos_asc' %}selected{% endif %}>Fewest videos</option>
+                </select>
+                <label class="visually-hidden" for="projectPageSizeSelect">Projects per page</label>
+                <select class="form-select projects-control-select projects-page-size-select" id="projectPageSizeSelect" name="page_size" aria-label="Projects per page">
+                    {% for page_size in project_page_size_options %}
+                    <option value="{{ page_size }}" {% if page_size == selected_project_page_size %}selected{% endif %}>{{ page_size }} / page</option>
+                    {% endfor %}
+                </select>
+                <button type="button" class="btn btn-primary projects-toolbar-btn" data-bs-toggle="modal" data-bs-target="#newProjectModal" aria-describedby="projectsToolbarHint">
+                    New Project
+                </button>
+            </div>
+        </div>
+    </form>
+
+    <div class="projects-meta mb-3 d-flex justify-content-between align-items-center">
+        <small class="text-muted" id="projectTotalCount">{{ project_total_count }} total project{% if project_total_count != 1 %}s{% endif %}</small>
+        <small class="text-muted">Search, sort, and paginate projects</small>
+    </div>
+
+    <div class="visually-hidden" id="projectResultsStatus" aria-live="polite" aria-atomic="true"></div>
+
+    <div class="projects-grid" id="projectsGrid">
+        {% if projects %}
+        {% for project in projects %}
+        {% set project_desc = project.description or '' %}
+        <div class="project-item">
+            <div class="card h-100 project-card">
+                <div class="card-body d-flex flex-column">
+                    <div class="project-card-header">
+                        <div class="project-card-heading">
+                            <h5 class="card-title mb-1" id="projectCardTitle{{ loop.index }}">{{ project.name }}</h5>
+                            <small class="text-muted">{{ (project.last_update or project.created_at or '')[:10] or 'Unknown update' }}</small>
+                        </div>
+                        <span class="badge text-bg-{{ project.status_variant or 'secondary' }} text-uppercase project-status-badge" aria-label="Project status: {{ project.status_label or project.status or 'created' }}">{{ project.status_label or project.status or 'created' }}</span>
+                    </div>
+
+                    <p class="card-text text-muted project-description mb-3">
+                        {{ project_desc if project_desc else 'No description provided yet.' }}
+                    </p>
+
+                    <div class="project-metadata mb-3">
+                        <div class="project-metadata-chip">
+                            <span class="project-metadata-label">Videos</span>
+                            <strong>{{ project.video_count or 0 }}</strong>
+                        </div>
+                        <div class="project-metadata-chip">
+                            <span class="project-metadata-label">Created</span>
+                            <strong>{{ (project.created_at or '')[:10] or 'Unknown' }}</strong>
+                        </div>
+                        <div class="project-metadata-chip">
+                            <span class="project-metadata-label">Updated</span>
+                            <strong>{{ (project.last_update or project.created_at or '')[:10] or 'Unknown' }}</strong>
+                        </div>
+                    </div>
+
+                    <div class="mt-auto d-flex gap-2 flex-wrap project-card-actions">
+                        <a href="{{ url_for('main.project_dashboard', name=project.name) }}" class="btn btn-primary btn-sm" aria-describedby="projectCardTitle{{ loop.index }}">
+                            Open
+                        </a>
+                        <button class="btn btn-outline-light btn-sm" data-bs-toggle="modal"
+                            data-bs-target="#editProjectModal{{ loop.index }}" aria-label="Edit {{ project.name }}">
+                            Edit
+                        </button>
+                        <button class="btn btn-outline-danger btn-sm" data-bs-toggle="modal"
+                            data-bs-target="#deleteProjectModal{{ loop.index }}" aria-label="Delete {{ project.name }}">
+                            Delete
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade project-action-modal" id="editProjectModal{{ loop.index }}" tabindex="-1"
+            aria-labelledby="editProjectModalLabel{{ loop.index }}" aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content" style="background-color: var(--card-bg);">
+                    <div class="modal-header border-secondary">
+                        <h5 class="modal-title" id="editProjectModalLabel{{ loop.index }}">Edit Project Metadata</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <form action="{{ url_for('main.update_project', name=project.name) }}" method="POST">
+                        {% include "_csrf_input.html" %}
+                        <div class="modal-body">
+                            <div class="mb-3">
+                                <label for="editProjectName{{ loop.index }}" class="form-label">Project Name</label>
+                                <input type="text" class="form-control bg-dark text-light border-secondary modal-primary-input"
+                                    id="editProjectName{{ loop.index }}" name="name" value="{{ project.name }}" required>
+                            </div>
+                            <div class="mb-3">
+                                <label for="editProjectDescription{{ loop.index }}" class="form-label">Description</label>
+                                <textarea class="form-control bg-dark text-light border-secondary"
+                                    id="editProjectDescription{{ loop.index }}" name="description" rows="4">{{ project_desc }}</textarea>
+                            </div>
+                        </div>
+                        <div class="modal-footer border-secondary">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-primary">Save Changes</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade project-action-modal" id="deleteProjectModal{{ loop.index }}" tabindex="-1"
+            aria-labelledby="deleteProjectModalLabel{{ loop.index }}" aria-hidden="true">
+            <div class="modal-dialog">
+                <div class="modal-content" style="background-color: var(--card-bg);">
+                    <div class="modal-header border-danger">
+                        <h5 class="modal-title text-danger" id="deleteProjectModalLabel{{ loop.index }}">Delete Project</h5>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                    <form action="{{ url_for('main.delete_project', name=project.name) }}" method="POST">
+                        {% include "_csrf_input.html" %}
+                        <div class="modal-body">
+                            <div class="alert alert-danger mb-3" id="deleteProjectHelp{{ loop.index }}">
+                                This permanently deletes <strong>{{ project.name }}</strong> and all associated files.
+                            </div>
+                            <label for="confirmDeleteName{{ loop.index }}" class="form-label">
+                                Type <strong>{{ project.name }}</strong> to confirm
+                            </label>
+                            <input type="text" class="form-control bg-dark text-light border-secondary delete-confirm-input"
+                                id="confirmDeleteName{{ loop.index }}"
+                                data-project-name="{{ project.name }}"
+                                data-target-btn="confirmDeleteBtn{{ loop.index }}"
+                                placeholder="Enter project name" aria-describedby="deleteProjectHelp{{ loop.index }}" required>
+                        </div>
+                        <div class="modal-footer border-secondary">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-danger" id="confirmDeleteBtn{{ loop.index }}" disabled>
+                                Delete Permanently
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+        {% else %}
+        <div class="text-center py-5">
+            <div class="card p-5 projects-empty-card">
+                <h3>{% if project_search_query %}No matching projects{% else %}No projects found{% endif %}</h3>
+                <p class="text-muted">{% if project_search_query %}Try a different search term or clear the filters.{% else %}Create a project to begin video analysis workflows.{% endif %}</p>
+                <button class="btn btn-primary mt-3" data-bs-toggle="modal" data-bs-target="#newProjectModal">
+                    Create Project
+                </button>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <div id="projectPaginationWrap" class="mt-2{% if project_total_count == 0 %} d-none{% endif %}">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <small class="text-muted" id="projectPaginationInfo">
+                {% if project_total_count %}
+                Showing {{ project_page_start }}-{{ project_page_end }} of {{ project_total_count }} projects
+                {% endif %}
+            </small>
+            <nav aria-label="Project list pages" {% if project_total_pages <= 1 %}class="d-none"{% endif %}>
+                <ul class="pagination pagination-sm mb-0" id="projectsPagination"></ul>
+            </nav>
+        </div>
+    </div>
+</div>
+
+<!-- New Project Modal -->
+<div class="modal fade project-action-modal" id="newProjectModal" tabindex="-1" aria-labelledby="newProjectModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content" style="background-color: var(--card-bg);">
+            <div class="modal-header border-secondary">
+                <h5 class="modal-title" id="newProjectModalLabel">Create New Project</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form action="{{ url_for('main.create_project') }}" method="POST">
+                {% include "_csrf_input.html" %}
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label for="projectName" class="form-label">Project Name</label>
+                        <input type="text" class="form-control bg-dark text-light border-secondary modal-primary-input" id="projectName"
+                            name="name" required>
+                    </div>
+                    <div class="mb-3">
+                        <label for="projectDesc" class="form-label">Description</label>
+                        <textarea class="form-control bg-dark text-light border-secondary" id="projectDesc"
+                            name="description" rows="3"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-secondary">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Create</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script nonce="{{ csp_nonce() }}">
+    document.addEventListener('DOMContentLoaded', function () {
+        const searchInput = document.getElementById('projectSearchInput');
+        const sortSelect = document.getElementById('projectSortSelect');
+        const pageSizeSelect = document.getElementById('projectPageSizeSelect');
+        const paginationEl = document.getElementById('projectsPagination');
+        const resultsStatus = document.getElementById('projectResultsStatus');
+        const actionModals = Array.from(document.querySelectorAll('.project-action-modal'));
+        const listingForm = document.querySelector('.projects-toolbar');
+        const projectTotalCount = Number({{ project_total_count|tojson }});
+        const projectCurrentPage = Number({{ project_current_page|tojson }});
+        const projectTotalPages = Number({{ project_total_pages|tojson }});
+        const projectSearchQuery = {{ project_search_query|tojson }};
+        let searchDebounceTimer = null;
+
+        let lastModalTrigger = null;
+
+        function updatePageAndSubmit(page) {
+            if (!listingForm) return;
+            const pageInput = listingForm.querySelector('input[name="page"]') || document.createElement('input');
+            pageInput.type = 'hidden';
+            pageInput.name = 'page';
+            pageInput.value = String(page);
+            if (!pageInput.parentNode) {
+                listingForm.appendChild(pageInput);
+            }
+            listingForm.requestSubmit();
+        }
+
+        function renderPagination(totalPages) {
+            if (!paginationEl) return;
+            paginationEl.innerHTML = '';
+
+            const createButton = (label, page, disabled, active, ariaLabel = null) => {
+                const li = document.createElement('li');
+                li.className = `page-item${disabled ? ' disabled' : ''}${active ? ' active' : ''}`;
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'page-link';
+                button.textContent = label;
+                if (ariaLabel) {
+                    button.setAttribute('aria-label', ariaLabel);
+                }
+                if (active) {
+                    button.setAttribute('aria-current', 'page');
+                }
+                button.disabled = disabled;
+                button.addEventListener('click', () => {
+                    updatePageAndSubmit(page);
+                });
+                li.appendChild(button);
+                paginationEl.appendChild(li);
+            };
+
+            createButton('Prev', Math.max(1, projectCurrentPage - 1), projectCurrentPage === 1, false, 'Go to previous page');
+
+            const startPage = Math.max(1, projectCurrentPage - 1);
+            const endPage = Math.min(totalPages, startPage + 2);
+            for (let page = startPage; page <= endPage; page += 1) {
+                createButton(String(page), page, false, page === projectCurrentPage, `Go to page ${page}`);
+            }
+
+            createButton('Next', Math.min(totalPages, projectCurrentPage + 1), projectCurrentPage === totalPages, false, 'Go to next page');
+        }
+
+        if (sortSelect) {
+            sortSelect.addEventListener('change', () => updatePageAndSubmit(1));
+        }
+
+        if (pageSizeSelect) {
+            pageSizeSelect.addEventListener('change', () => updatePageAndSubmit(1));
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', () => {
+                window.clearTimeout(searchDebounceTimer);
+                searchDebounceTimer = window.setTimeout(() => updatePageAndSubmit(1), 250);
+            });
+
+            searchInput.addEventListener('keydown', (event) => {
+                if (event.key !== 'Enter') return;
+                event.preventDefault();
+                window.clearTimeout(searchDebounceTimer);
+                updatePageAndSubmit(1);
+            });
+        }
+
+        if (resultsStatus) {
+            if (!projectSearchQuery && projectTotalCount > 0) {
+                resultsStatus.textContent = `${projectTotalCount} projects available.`;
+            } else if (projectTotalCount === 0) {
+                resultsStatus.textContent = 'No projects match your current search or filter settings.';
+            } else {
+                resultsStatus.textContent = `Showing page ${projectCurrentPage} of ${projectTotalPages}. ${projectTotalCount} matching projects found.`;
+            }
+        }
+
+        if (paginationEl && projectTotalPages > 1) {
+            renderPagination(projectTotalPages);
+        }
+        document.querySelectorAll('.delete-confirm-input').forEach((input) => {
+            input.addEventListener('input', function () {
+                const targetBtnId = this.dataset.targetBtn;
+                const projectName = this.dataset.projectName;
+                const targetBtn = document.getElementById(targetBtnId);
+                if (!targetBtn) return;
+                targetBtn.disabled = this.value !== projectName;
+            });
+        });
+
+        document.querySelectorAll('[data-bs-toggle="modal"]').forEach((trigger) => {
+            trigger.addEventListener('click', () => {
+                lastModalTrigger = trigger;
+            });
+        });
+
+        actionModals.forEach((modalEl) => {
+            modalEl.addEventListener('shown.bs.modal', () => {
+                const firstInput = modalEl.querySelector('.modal-primary-input, .delete-confirm-input');
+                if (firstInput) {
+                    firstInput.focus();
+                    if (firstInput.select) {
+                        firstInput.select();
+                    }
+                }
+            });
+
+            modalEl.addEventListener('hidden.bs.modal', () => {
+                const deleteInput = modalEl.querySelector('.delete-confirm-input');
+                if (deleteInput) {
+                    deleteInput.value = '';
+                    const targetBtn = document.getElementById(deleteInput.dataset.targetBtn);
+                    if (targetBtn) {
+                        targetBtn.disabled = true;
+                    }
+                }
+
+                if (lastModalTrigger && document.body.contains(lastModalTrigger)) {
+                    lastModalTrigger.focus();
+                }
+            });
+        });
+    });
+</script>
+{% endblock %}

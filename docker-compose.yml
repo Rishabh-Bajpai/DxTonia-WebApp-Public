@@ -1,0 +1,91 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: dxtonia-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - dxtonia-net
+
+  # Optional full containerized profile:
+  #   docker compose --profile full up --build
+  # Default `docker compose up -d redis` used by scripts/dev_stack.sh is unchanged.
+  web:
+    profiles: ["full"]
+    build: .
+    container_name: dxtonia-web
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DXTONIA_HOST: 0.0.0.0
+      DXTONIA_PORT: "5000"
+      DXTONIA_DEBUG: "false"
+      DXTONIA_USE_RELOADER: "false"
+      DXTONIA_REDIS_URL: redis://redis:6379/0
+      DXTONIA_BASE_DIR: /app
+      DXTONIA_UPLOAD_FOLDER: /app/uploads
+      DXTONIA_OUTPUT_FOLDER: /app/outputs
+      DXTONIA_MODELS_FOLDER: /app/models
+      DXTONIA_INSTANCE_FOLDER: /app/instance
+      DXTONIA_DATABASE_PATH: /app/instance/dxtonia.sqlite3
+      DXTONIA_BACKUP_ROOT: /app/backups
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - ./instance:/app/instance
+      - ./uploads:/app/uploads
+      - ./outputs:/app/outputs
+      - ./models:/app/models:ro
+      - ./backups:/app/backups
+    networks:
+      - dxtonia-net
+
+  worker:
+    profiles: ["full"]
+    build: .
+    container_name: dxtonia-worker
+    restart: unless-stopped
+    command: ["python", "scripts/run_worker.py"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DXTONIA_REDIS_URL: redis://redis:6379/0
+      DXTONIA_BASE_DIR: /app
+      DXTONIA_UPLOAD_FOLDER: /app/uploads
+      DXTONIA_OUTPUT_FOLDER: /app/outputs
+      DXTONIA_MODELS_FOLDER: /app/models
+      DXTONIA_INSTANCE_FOLDER: /app/instance
+      DXTONIA_DATABASE_PATH: /app/instance/dxtonia.sqlite3
+      DXTONIA_BACKUP_ROOT: /app/backups
+    volumes:
+      - ./instance:/app/instance
+      - ./uploads:/app/uploads
+      - ./outputs:/app/outputs
+      - ./models:/app/models:ro
+      - ./backups:/app/backups
+    networks:
+      - dxtonia-net
+
+volumes:
+  redis-data:
+
+networks:
+  dxtonia-net:
+    driver: bridge

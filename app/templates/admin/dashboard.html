@@ -1,0 +1,758 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container-fluid px-0 admin-shell">
+    <section class="admin-hero mb-4">
+        <div>
+            <p class="admin-eyebrow mb-2">Operations</p>
+            <h1 class="mb-2">Admin Dashboard</h1>
+            <p class="text-muted mb-0">Users, active jobs, failed runs, and recent project activity.</p>
+        </div>
+        <div class="admin-hero-chip-group">
+            <span class="admin-chip">{{ totals.user_count }} users</span>
+            <span class="admin-chip">{{ totals.project_count }} projects</span>
+            <span class="admin-chip">{{ totals.active_run_count }} active runs</span>
+        </div>
+    </section>
+
+    <div class="row g-3 mb-4 admin-dashboard-row">
+        <div class="col-md-6 col-xl-2">
+            <div class="card admin-metric-card h-100">
+                <div class="card-body">
+                    <div class="admin-metric-label">Users</div>
+                    <div class="admin-metric-value">{{ totals.user_count }}</div>
+                    <div class="admin-metric-subtext">Total local accounts</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-2">
+            <div class="card admin-metric-card h-100 admin-metric-card-live">
+                <div class="card-body">
+                    <div class="admin-metric-label">Active Users</div>
+                    <div class="admin-metric-value">{{ totals.active_user_count }}</div>
+                    <div class="admin-metric-subtext">Users seen in the last {{ '%.0f'|format(session_metrics.active_session_idle_timeout_seconds / 60) }} minutes</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-2">
+            <div class="card admin-metric-card h-100 admin-metric-card-live">
+                <div class="card-body">
+                    <div class="admin-metric-label">Active Sessions</div>
+                    <div class="admin-metric-value">{{ totals.active_session_count }}</div>
+                    <div class="admin-metric-subtext">Authenticated browser sessions still active</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-2">
+            <div class="card admin-metric-card h-100">
+                <div class="card-body">
+                    <div class="admin-metric-label">Recent Logins</div>
+                    <div class="admin-metric-value">{{ totals.recent_login_count }}</div>
+                    <div class="admin-metric-subtext">Started in the last {{ '%.0f'|format(session_metrics.recent_login_window_seconds / 3600) }} hours</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-2">
+            <div class="card admin-metric-card h-100">
+                <div class="card-body">
+                    <div class="admin-metric-label">Projects</div>
+                    <div class="admin-metric-value">{{ totals.project_count }}</div>
+                    <div class="admin-metric-subtext">Across all users</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-2">
+            <div class="card admin-metric-card h-100 admin-metric-card-live">
+                <div class="card-body">
+                    <div class="admin-metric-label">Active Runs</div>
+                    <div class="admin-metric-value">{{ totals.active_run_count }}</div>
+                    <div class="admin-metric-subtext">Queued or running workflow jobs</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-xl-2">
+            <div class="card admin-metric-card h-100 admin-metric-card-warning">
+                <div class="card-body">
+                    <div class="admin-metric-label">Failed Projects</div>
+                    <div class="admin-metric-value">{{ totals.failed_project_count }}</div>
+                    <div class="admin-metric-subtext">Projects needing admin review</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card admin-panel-card mb-4" id="operational-alerts">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Operational Alerts</span>
+            <span class="badge text-bg-{{ 'danger' if operational_metrics.alerts and operational_metrics.alerts[0].severity == 'critical' else 'warning' if operational_metrics.alerts else 'secondary' }}">{{ operational_metrics.alerts|length }}</span>
+        </div>
+        <div class="card-body">
+            {% if operational_metrics.alerts %}
+            <div class="admin-stack-list">
+                {% for alert in operational_metrics.alerts %}
+                <div class="admin-stack-item admin-alert-item admin-alert-item-{{ alert.severity }}">
+                    <div class="d-flex flex-wrap justify-content-between gap-2 align-items-start">
+                        <div>
+                            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                                <strong>{{ alert.title }}</strong>
+                                <span class="badge text-bg-{{ 'danger' if alert.severity == 'critical' else 'warning text-dark' }} text-capitalize">{{ alert.severity }}</span>
+                            </div>
+                            <div class="text-muted small">{{ alert.message }}</div>
+                            <div class="text-muted small mt-2">Recommended action: {{ alert.recommendation }}</div>
+                        </div>
+                        {% if alert.detail_url %}
+                        <a class="btn btn-sm btn-outline-light" href="{{ alert.detail_url }}">Inspect</a>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="text-muted mb-0">No operational alerts are currently active.</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card admin-panel-card mb-4" id="backup-operations">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Backup Operations</span>
+            <span class="badge text-bg-secondary">{{ backup_state.backups|length }}</span>
+        </div>
+        <div class="card-body">
+            <div class="row g-3 align-items-start">
+                <div class="col-xl-4">
+                    <div class="admin-info-tile h-100">
+                        <div class="admin-info-label">Backup Settings</div>
+                        <div class="text-muted small mt-2">Root: <code class="admin-code-inline-compact">{{ backup_state.backup_root }}</code></div>
+                        <div class="text-muted small">Prefix: <code class="admin-code-inline-compact">{{ backup_state.name_prefix }}</code></div>
+                        <div class="text-muted small">Retention: keep last {{ backup_state.retention_count }}</div>
+                        <div class="text-muted small">
+                            Schedule:
+                            {% if backup_state.schedule.enabled %}
+                            enabled at {{ backup_state.schedule.time_label }} daily
+                            {% else %}
+                            disabled (planned time {{ backup_state.schedule.time_label }} daily)
+                            {% endif %}
+                        </div>
+                        {% if backup_state.latest_backup %}
+                        <div class="text-muted small">Latest backup: <strong>{{ backup_state.latest_backup.backup_name }}</strong> ({{ backup_state.latest_backup.total_size_label }})</div>
+                        {% endif %}
+                        {% if backup_state.next_pruned_backup_names %}
+                        <div class="text-muted small">Next backup will prune: {{ backup_state.next_pruned_backup_names|join(', ') }}</div>
+                        {% else %}
+                        <div class="text-muted small">Next backup will not prune any existing backups.</div>
+                        {% endif %}
+                        <div class="text-muted small mt-2">Render install commands with <code class="admin-code-inline-compact">python scripts/backup_schedule.py</code>.</div>
+                        <form method="post" action="{{ url_for('main.admin_create_backup') }}" class="mt-3">
+                            {% include "_csrf_input.html" %}
+                            <button type="submit" class="btn btn-primary">Create Backup Now</button>
+                        </form>
+                    </div>
+                </div>
+                <div class="col-xl-8">
+                    <div class="admin-backup-warning mb-3">
+                        <div class="fw-semibold mb-2">Restore Safety</div>
+                        <div class="text-muted small">Restore replaces the live database, uploads, outputs, and instance data with the selected backup.</div>
+                        <div class="text-muted small">Stop the local stack first so the web app and worker do not write into the same files during restore.</div>
+                        <div class="text-muted small">Review the manifest before restoring if you need to confirm exactly which roots were captured.</div>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-lg-5">
+                            <div class="admin-info-tile h-100">
+                                <div class="admin-info-label">Recent Backup Activity</div>
+                                {% if backup_state.recent_activity %}
+                                <div class="admin-stack-list mt-3">
+                                    {% for item in backup_state.recent_activity %}
+                                    <div class="admin-stack-item">
+                                        <div class="d-flex justify-content-between gap-2">
+                                            <strong>{{ item.title }}</strong>
+                                            <span class="badge text-bg-{{ 'secondary' if item.event_type == 'pruned' else 'info' }}">{{ item.event_type }}</span>
+                                        </div>
+                                        <div class="text-muted small">{{ item.timestamp }}</div>
+                                        <div class="text-muted small">{{ item.details }}</div>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                                {% else %}
+                                <p class="text-muted small mt-3 mb-0">No backup activity has been recorded yet.</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="col-lg-7">
+                            <div class="admin-info-tile h-100">
+                                <div class="admin-info-label">Recent Admin Backup Actions</div>
+                                {% if backup_state.admin_actions %}
+                                <div class="admin-stack-list mt-3 mb-3">
+                                    {% for item in backup_state.admin_actions %}
+                                    <div class="admin-stack-item">
+                                        <div class="d-flex justify-content-between gap-2">
+                                            <strong>{{ item.summary }}</strong>
+                                            <span class="badge text-bg-{{ 'danger' if item.action.endswith('_failed') else 'primary' }}">{{ item.action }}</span>
+                                        </div>
+                                        <div class="text-muted small">{{ item.timestamp }}{% if item.admin_email %} by {{ item.admin_email }}{% endif %}</div>
+                                        {% if item.details %}
+                                        <div class="text-muted small">{{ item.details }}</div>
+                                        {% endif %}
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                                {% else %}
+                                <p class="text-muted small mt-3 mb-3">No manual backup or restore actions have been recorded in this app session yet.</p>
+                                {% endif %}
+                                <div class="admin-info-label">Schedule Log</div>
+                                <div class="text-muted small mt-2">Path: <code class="admin-code-inline-compact">{{ backup_state.schedule_log.path }}</code></div>
+                                {% if backup_state.schedule_health %}
+                                <div class="alert alert-{{ backup_state.schedule_health.severity }} py-2 px-3 mt-3 mb-0">
+                                    <div class="fw-semibold small">{{ backup_state.schedule_health.title }}</div>
+                                    <div class="small">{{ backup_state.schedule_health.message }}</div>
+                                </div>
+                                {% endif %}
+                                {% if backup_state.schedule_log.exists %}
+                                <div class="text-muted small">Updated: {{ backup_state.schedule_log.modified_at or 'Unknown' }}</div>
+                                <div class="mt-2 d-flex flex-wrap align-items-center gap-2">
+                                    <span class="badge text-bg-{{ 'success' if backup_state.schedule_log.latest_run_status == 'success' else 'danger' if backup_state.schedule_log.latest_run_status == 'failure' else 'secondary' }}">{{ backup_state.schedule_log.latest_run_status }}</span>
+                                    <span class="text-muted small">{{ backup_state.schedule_log.latest_run_label }}</span>
+                                </div>
+                                {% if backup_state.schedule_log.latest_run_detail %}
+                                <div class="text-muted small mt-1">{{ backup_state.schedule_log.latest_run_detail }}</div>
+                                {% endif %}
+                                <div class="admin-console-body rounded-3 mt-3 p-3">
+                                    <pre class="admin-console-text mb-0">{% for line in backup_state.schedule_log.lines %}{{ line }}
+{% endfor %}</pre>
+                                </div>
+                                {% if backup_state.schedule_log.is_truncated %}
+                                <p class="text-muted small mt-2 mb-0">Showing the latest {{ backup_state.schedule_log.shown_lines }} scheduler log lines. {{ backup_state.schedule_log.omitted_lines }} older lines hidden.</p>
+                                {% endif %}
+                                {% else %}
+                                <p class="text-muted small mt-3 mb-0">No scheduler log exists yet. After enabling cron or the systemd timer, scheduled backup output will appear here.</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                    {% if backup_state.backups %}
+                    <div class="table-responsive">
+                        <table class="table table-dark table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Backup</th>
+                                    <th>Created</th>
+                                    <th>Size</th>
+                                    <th>Contents</th>
+                                    <th>Manifest</th>
+                                    <th>Restore</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for backup in backup_state.backups %}
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold">{{ backup.backup_name }}</div>
+                                        <div class="text-muted small"><code class="admin-code-inline-compact">{{ backup.backup_dir }}</code></div>
+                                    </td>
+                                    <td>{{ backup.created_at or 'Unknown' }}</td>
+                                    <td>{{ backup.total_size_label }}</td>
+                                    <td>
+                                        <div class="text-muted small">{{ backup.copied_item_count }} captured roots</div>
+                                        <div class="text-muted small">{{ backup.copied_item_summary }}</div>
+                                    </td>
+                                    <td>
+                                        <div class="d-flex flex-column gap-2">
+                                            <a class="btn btn-sm btn-outline-light" href="{{ url_for('main.admin_backup_manifest', backup_name=backup.backup_name) }}" target="_blank" rel="noreferrer">View Manifest</a>
+                                            <a class="btn btn-sm btn-outline-secondary" href="{{ url_for('main.admin_backup_manifest', backup_name=backup.backup_name, download=1) }}">Download</a>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <form method="post" action="{{ url_for('main.admin_restore_backup') }}" class="d-flex flex-column gap-2 admin-backup-restore-form">
+                                            {% include "_csrf_input.html" %}
+                                            <input type="hidden" name="backup_name" value="{{ backup.backup_name }}">
+                                            <label class="visually-hidden" for="confirmBackup{{ loop.index }}">Confirm backup name</label>
+                                            <input
+                                                id="confirmBackup{{ loop.index }}"
+                                                type="text"
+                                                class="form-control form-control-sm"
+                                                name="confirm_backup_name"
+                                                placeholder="Type {{ backup.backup_name }}"
+                                                autocomplete="off">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" value="yes" id="confirmStopped{{ loop.index }}" name="confirm_stack_stopped">
+                                                <label class="form-check-label small" for="confirmStopped{{ loop.index }}">I stopped the local stack.</label>
+                                            </div>
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" value="yes" id="confirmOverwrite{{ loop.index }}" name="confirm_overwrite">
+                                                <label class="form-check-label small" for="confirmOverwrite{{ loop.index }}">I understand this overwrites live data.</label>
+                                            </div>
+                                            <button type="submit" class="btn btn-sm btn-outline-warning">Restore</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="text-muted small mt-3 mb-0">Restore requires the exact backup name plus explicit confirmation that the stack is stopped and live data will be replaced.</p>
+                    {% else %}
+                    <p class="text-muted mb-0">No backups are available yet.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4 admin-dashboard-row">
+        <div class="col-xl-4">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>User Activity</span>
+                    <span class="badge text-bg-secondary">{{ session_metrics.recent_user_activity|length }}</span>
+                </div>
+                <div class="card-body">
+                    <div class="admin-info-tile mb-3">
+                        <div class="admin-info-label">Activity windows</div>
+                        <div class="text-muted small mt-2">Active session timeout: {{ '%.0f'|format(session_metrics.active_session_idle_timeout_seconds / 60) }}m</div>
+                        <div class="text-muted small">Recent activity window: {{ '%.0f'|format(session_metrics.active_user_activity_window_seconds / 3600) }}h</div>
+                        <div class="text-muted small">Recent login window: {{ '%.0f'|format(session_metrics.recent_login_window_seconds / 3600) }}h</div>
+                    </div>
+                    {% if session_metrics.recent_user_activity %}
+                    <div class="admin-stack-list">
+                        {% for item in session_metrics.recent_user_activity %}
+                        <div class="admin-stack-item">
+                            <div class="d-flex justify-content-between gap-2">
+                                <strong>{{ item.full_name or item.email }}</strong>
+                                <span class="badge text-bg-{{ 'info' if item.active_session_count else 'secondary' }}">{{ item.active_session_count }} active</span>
+                            </div>
+                            <div class="text-muted small">{{ item.email }}</div>
+                            <div class="text-muted small">Last seen: {{ item.latest_seen_at or 'No active session recorded' }}</div>
+                            <div class="text-muted small">Latest login: {{ item.latest_login_at or 'Unknown' }}</div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="text-muted mb-0">No recent authenticated user activity yet.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-4">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>Active Workflow Jobs</span>
+                    <span class="badge text-bg-info">{{ active_projects|length }}</span>
+                </div>
+                <div class="card-body">
+                    {% if active_projects %}
+                    <div class="table-responsive">
+                        <table class="table table-dark table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>User</th>
+                                    <th>Project</th>
+                                    <th>Step</th>
+                                    <th>Status</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for item in active_projects %}
+                                <tr>
+                                    <td>{{ item.user_email }}</td>
+                                    <td>{{ item.project_name }}</td>
+                                    <td>{{ item.step or 'Unknown' }}</td>
+                                    <td><span class="badge text-bg-info text-capitalize">{{ item.job_status }}</span></td>
+                                    <td class="text-end">
+                                        <a class="btn btn-sm btn-outline-light" href="{{ url_for('main.admin_project_detail', user_id=item.user_id, name=item.project_name) }}">Inspect</a>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="text-muted mb-0">No active workflow jobs right now.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-4">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>Recently Updated Projects</span>
+                    <span class="badge text-bg-secondary">{{ recent_projects|length }}</span>
+                </div>
+                <div class="card-body">
+                    {% if recent_projects %}
+                    <div class="table-responsive">
+                        <table class="table table-dark table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Project</th>
+                                    <th>User</th>
+                                    <th>Status</th>
+                                    <th>Updated</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for item in recent_projects %}
+                                <tr>
+                                    <td>
+                                        <div class="fw-semibold">{{ item.project_name }}</div>
+                                        <div class="text-muted small">{{ item.video_count }} videos</div>
+                                    </td>
+                                    <td>{{ item.user_email }}</td>
+                                    <td><span class="badge text-bg-{{ item.status_variant or 'secondary' }}">{{ item.status_label }}</span></td>
+                                    <td>
+                                        <div>{{ item.updated_at or 'Unknown' }}</div>
+                                        <div class="mt-2">
+                                            <a class="btn btn-sm btn-outline-light" href="{{ url_for('main.admin_project_detail', user_id=item.user_id, name=item.project_name) }}">Open</a>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <p class="text-muted mb-0">No project activity yet.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-xl-4">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>Queue Health</span>
+                    {% if operational_metrics.queue_available %}
+                    <span class="badge text-bg-info">Redis live</span>
+                    {% else %}
+                    <span class="badge text-bg-warning text-dark">Redis unavailable</span>
+                    {% endif %}
+                </div>
+                <div class="card-body">
+                    <div class="admin-info-tile mb-3">
+                        <div class="admin-info-label">Queue Depth</div>
+                        <div class="admin-info-value">{{ operational_metrics.queue_depth if operational_metrics.queue_depth is not none else 'Unavailable' }}</div>
+                        <div class="text-muted small mt-2">
+                            {% if operational_metrics.queue_available %}
+                            Jobs currently waiting in the configured Redis/RQ queue.
+                            {% else %}
+                            Redis could not be queried. Dashboard metrics remain available from persisted project state.
+                            {% endif %}
+                        </div>
+                        <div class="text-muted small mt-2">
+                            Depth thresholds: warning at {{ operational_metrics.thresholds.queue_depth_warning }}, critical at {{ operational_metrics.thresholds.queue_depth_critical }}.
+                        </div>
+                        <div class="text-muted small">
+                            Oldest queued age: warning at {{ '%.1f'|format(operational_metrics.thresholds.oldest_queued_age_warning_seconds / 60) }}m, critical at {{ '%.1f'|format(operational_metrics.thresholds.oldest_queued_age_critical_seconds / 60) }}m.
+                        </div>
+                        <div class="text-muted small">
+                            Failure window: {{ '%.1f'|format(operational_metrics.thresholds.recent_failure_window_seconds / 60) }}m with warning at {{ operational_metrics.thresholds.recent_failure_count_warning }} and critical at {{ operational_metrics.thresholds.recent_failure_count_critical }} failures.
+                        </div>
+                    </div>
+                    {% if operational_metrics.active_runs_by_step %}
+                    <div class="admin-kv-list">
+                        {% for step, count in operational_metrics.active_runs_by_step.items() %}
+                        <div class="admin-kv-item">
+                            <span class="text-capitalize">{{ step }}</span>
+                            <strong>{{ count }}</strong>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="text-muted mb-0">No queued or running steps right now.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-4">
+            <div class="card admin-panel-card h-100" id="recent-failures">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>Recent Failures</span>
+                    <span class="badge text-bg-danger">{{ operational_metrics.recent_failures|length }}</span>
+                </div>
+                <div class="card-body">
+                    {% if operational_metrics.recent_failures %}
+                    <div class="admin-stack-list">
+                        {% for failure in operational_metrics.recent_failures %}
+                        <div class="admin-stack-item">
+                            <div class="d-flex justify-content-between gap-2">
+                                <strong>{{ failure.project_name }}</strong>
+                                <span class="badge text-bg-danger text-capitalize">{{ failure.step }}</span>
+                            </div>
+                            <div class="text-muted small">{{ failure.user_email }} | {{ failure.finished_at or 'Unknown time' }}</div>
+                            <div class="text-muted small">Category: {{ failure.error_category }}</div>
+                            {% if failure.detail_url %}
+                            <div class="mt-2">
+                                <a class="btn btn-sm btn-outline-light" href="{{ failure.detail_url }}">Inspect Project</a>
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="text-muted mb-0">No failed runs recorded recently.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="col-xl-4">
+            <div class="card admin-panel-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <span>Step Durations</span>
+                    <span class="badge text-bg-secondary">{{ operational_metrics.step_duration_summaries|length }}</span>
+                </div>
+                <div class="card-body">
+                    {% if operational_metrics.step_duration_summaries %}
+                    <div class="admin-stack-list">
+                        {% for item in operational_metrics.step_duration_summaries %}
+                        <div class="admin-stack-item">
+                            <div class="d-flex justify-content-between gap-2">
+                                <strong class="text-capitalize">{{ item.step }}</strong>
+                                <span class="text-muted small">{{ item.run_count }} runs</span>
+                            </div>
+                            <div class="text-muted small">Average: {{ '%.2f'|format(item.average_seconds) }}s</div>
+                            <div class="text-muted small">Latest: {{ '%.2f'|format(item.latest_seconds or 0) }}s{% if item.latest_finished_at %} at {{ item.latest_finished_at }}{% endif %}</div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="text-muted mb-0">No completed, failed, or cancelled runs with durations yet.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% if users %}
+    <section class="card admin-directory-card mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-lg-6">
+                    <label class="form-label" for="adminUserSearch">Search users or projects</label>
+                    <input type="search" class="form-control" id="adminUserSearch" placeholder="Search by email, storage key, project name, or description">
+                </div>
+                <div class="col-md-6 col-lg-3">
+                    <label class="form-label" for="adminStatusFilter">Project status</label>
+                    <select class="form-select" id="adminStatusFilter">
+                        <option value="all">All statuses</option>
+                        <option value="active">Has active workflow</option>
+                        <option value="failed">Has failed project</option>
+                        <option value="results ready">Results ready</option>
+                        <option value="needs intervention">Needs intervention</option>
+                    </select>
+                </div>
+                <div class="col-md-6 col-lg-3">
+                    <div class="form-check admin-inline-check">
+                        <input class="form-check-input" type="checkbox" value="1" id="adminOnlyAdmins">
+                        <label class="form-check-label" for="adminOnlyAdmins">Show admins only</label>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div class="d-grid gap-4" id="adminUsersList">
+        {% for user in users %}
+        <section
+            class="card admin-user-card"
+            data-user-card
+            data-search="{{ (user.email ~ ' ' ~ user.storage_key ~ ' ' ~ (user.projects | map(attribute='name') | join(' ')))|lower }}"
+            data-has-admin="{{ '1' if user.is_admin else '0' }}"
+            data-has-active="{{ '1' if user.active_run_count else '0' }}"
+            data-has-failed="{{ '1' if user.failed_project_count else '0' }}"
+            data-project-statuses="{{ (user.projects | map(attribute='status_label') | join(' '))|lower }}">
+            <div class="card-body">
+                <div class="admin-user-header">
+                    <div>
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                            <h2 class="admin-user-title mb-0">{{ user.email }}</h2>
+                            {% if user.is_admin %}<span class="badge text-bg-warning">Admin</span>{% endif %}
+                        </div>
+                        <div class="text-muted small">User #{{ user.id }} | {{ user.storage_key }}</div>
+                    </div>
+                    <div class="admin-user-tools">
+                        <div class="admin-user-badges">
+                        <span class="admin-chip">{{ user.project_count }} projects</span>
+                        <span class="admin-chip">{{ user.active_run_count }} active</span>
+                        <span class="admin-chip">{{ user.failed_project_count }} failed</span>
+                        </div>
+                        <div class="admin-user-actions">
+                            <form method="post" action="{{ url_for('main.admin_delete_user_data', user_id=user.id) }}" data-confirm-message="Delete all stored project data for {{ user.email }}? The account will remain.">
+                                {% include "_csrf_input.html" %}
+                                <button
+                                    type="submit"
+                                    class="btn btn-sm btn-outline-warning"
+                                    {% if user.active_run_count %}disabled title="Stop active workflow jobs before deleting data"{% endif %}>
+                                    Delete User Data
+                                </button>
+                            </form>
+                            <form method="post" action="{{ url_for('main.admin_delete_user', user_id=user.id) }}" data-confirm-message="Delete user account {{ user.email }} and all stored data? This cannot be undone.">
+                                {% include "_csrf_input.html" %}
+                                <button
+                                    type="submit"
+                                    class="btn btn-sm btn-outline-danger"
+                                    {% if user.active_run_count or user.id == session.get('user_id') %}disabled title="Cannot delete users with active jobs or your own admin account"{% endif %}>
+                                    Delete User
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3 mt-1 mb-3">
+                    <div class="col-md-4">
+                        <div class="admin-info-tile">
+                            <div class="admin-info-label">Storage usage</div>
+                            <div class="admin-info-value">{{ user.storage_usage_label }}</div>
+                            <div class="progress admin-storage-progress mt-2" role="progressbar" aria-valuenow="{{ user.storage_fill_pct }}" aria-valuemin="0" aria-valuemax="100">
+                                <div class="progress-bar" style="width: {{ user.storage_fill_pct }}%"></div>
+                            </div>
+                            <div class="text-muted small mt-2">Limit: {{ user.storage_limit_label }}</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="admin-info-tile">
+                            <div class="admin-info-label">Latest activity</div>
+                            <div class="admin-info-value admin-info-value-sm">{{ user.latest_activity or 'Unknown' }}</div>
+                            <div class="text-muted small mt-2">Latest login: {{ user.latest_login_at or 'Not yet recorded' }}</div>
+                            <div class="text-muted small">Account created: {{ user.created_at or 'Unknown' }}</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="admin-info-tile">
+                            <div class="admin-info-label">Sessions</div>
+                            <div class="admin-info-value">{{ user.active_session_count }}</div>
+                            <div class="text-muted small mt-2">active sessions</div>
+                            <div class="text-muted small">{{ user.recent_login_count }} login{% if user.recent_login_count != 1 %}s{% endif %} in the recent window</div>
+                        </div>
+                    </div>
+                </div>
+
+                {% if user.projects %}
+                <div class="table-responsive">
+                    <table class="table table-dark admin-project-table align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th>Project</th>
+                                <th>Status</th>
+                                <th>Updated</th>
+                                <th>Workflow</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for project in user.projects %}
+                            {% set active_run = project.workflow_state.active_run if project.workflow_state else None %}
+                            <tr>
+                                <td>
+                                    <div class="fw-semibold">{{ project.name }}</div>
+                                    <div class="text-muted small">{{ project.description or 'No description' }}</div>
+                                </td>
+                                <td>
+                                    <span class="badge text-bg-{{ project.status_variant or 'secondary' }}">{{ project.status_label }}</span>
+                                </td>
+                                <td>
+                                    <div>{{ project.last_update or project.created_at or 'Unknown' }}</div>
+                                    <div class="text-muted small">{{ project.video_count or 0 }} videos</div>
+                                </td>
+                                <td>
+                                    {% if active_run %}
+                                    <div class="fw-semibold text-info">{{ active_run.step or 'Unknown' }}</div>
+                                    <div class="text-muted small text-capitalize">{{ active_run.status or 'Unknown' }}</div>
+                                    {% else %}
+                                    <span class="text-muted">Idle</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-end">
+                                    <a class="btn btn-sm btn-outline-light" href="{{ url_for('main.admin_project_detail', user_id=user.id, name=project.name) }}">Inspect</a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <p class="text-muted mb-0">No projects for this user.</p>
+                {% endif %}
+            </div>
+        </section>
+        {% endfor %}
+    </div>
+
+    <div class="card d-none" id="adminUsersEmptyState">
+        <div class="card-body text-center py-4">
+            <p class="text-muted mb-2">No users match the current filters.</p>
+            <button type="button" class="btn btn-outline-light btn-sm" id="adminClearFiltersBtn">Clear filters</button>
+        </div>
+    </div>
+    {% else %}
+    <div class="card">
+        <div class="card-body">
+            <p class="text-muted mb-0">No users found.</p>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<script nonce="{{ csp_nonce() }}">
+document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('form[data-confirm-message]').forEach(function (form) {
+        form.addEventListener('submit', function (event) {
+            if (!window.confirm(form.dataset.confirmMessage || 'Are you sure?')) {
+                event.preventDefault();
+            }
+        });
+    });
+
+    const searchInput = document.getElementById('adminUserSearch');
+    const statusFilter = document.getElementById('adminStatusFilter');
+    const adminsOnly = document.getElementById('adminOnlyAdmins');
+    const clearBtn = document.getElementById('adminClearFiltersBtn');
+    const cards = Array.from(document.querySelectorAll('[data-user-card]'));
+    const emptyState = document.getElementById('adminUsersEmptyState');
+
+    if (!cards.length || !searchInput || !statusFilter || !adminsOnly || !emptyState) {
+        return;
+    }
+
+    function matchesStatus(card, value) {
+        if (value === 'all') return true;
+        if (value === 'active') return card.dataset.hasActive === '1';
+        if (value === 'failed') return card.dataset.hasFailed === '1';
+        return (card.dataset.projectStatuses || '').includes(value);
+    }
+
+    function applyFilters() {
+        const query = (searchInput.value || '').trim().toLowerCase();
+        const statusValue = statusFilter.value;
+        const adminsOnlyValue = adminsOnly.checked;
+        let visibleCount = 0;
+
+        cards.forEach((card) => {
+            const matchesQuery = !query || (card.dataset.search || '').includes(query);
+            const matchesAdmin = !adminsOnlyValue || card.dataset.hasAdmin === '1';
+            const matchesSelectedStatus = matchesStatus(card, statusValue);
+            const visible = matchesQuery && matchesAdmin && matchesSelectedStatus;
+            card.classList.toggle('d-none', !visible);
+            if (visible) visibleCount += 1;
+        });
+
+        emptyState.classList.toggle('d-none', visibleCount !== 0);
+    }
+
+    searchInput.addEventListener('input', applyFilters);
+    statusFilter.addEventListener('change', applyFilters);
+    adminsOnly.addEventListener('change', applyFilters);
+
+    if (clearBtn) {
+        clearBtn.addEventListener('click', function () {
+            searchInput.value = '';
+            statusFilter.value = 'all';
+            adminsOnly.checked = false;
+            applyFilters();
+        });
+    }
+});
+</script>
+{% endblock %}

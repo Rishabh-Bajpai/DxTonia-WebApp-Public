@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <title>DxTonia Web</title>
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/animations.css') }}" rel="stylesheet">
+    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+</head>
+
+<body class="d-flex flex-column {% if admin_mode or page_scroll %}min-vh-100 admin-mode{% else %}vh-100{% endif %}">
+    <nav class="navbar navbar-expand-lg navbar-dark flex-shrink-0">
+        <div class="container-fluid px-4">
+            <a class="navbar-brand" href="{% if session.get('is_admin') %}{{ url_for('main.admin_dashboard') }}{% elif project %}{{ url_for('main.project_manage', name=project.name) }}{% else %}{{ url_for('main.index') }}{% endif %}">
+                DxTonia Web
+                {% if project %}
+                <span class="navbar-project-name">/ {{ project.name }}</span>
+                {% endif %}
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto align-items-center">
+                    {% if session.get('is_admin') %}
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('main.admin_dashboard') }}">Admin Dashboard</a>
+                    </li>
+                    {% else %}
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('main.index') }}">Projects</a>
+                    </li>
+                    {% endif %}
+                    {% if session.get('email') %}
+                    <li class="nav-item ms-3 border-start ps-3 border-secondary d-flex align-items-center">
+                        <span class="text-light me-3">{{ session.get('full_name') or session.get('email') }}{% if session.get('is_admin') %} (admin){% endif %}</span>
+                        <a class="btn btn-sm btn-outline-light me-2" href="{{ url_for('main.account_profile') }}">Profile</a>
+                        <form method="post" action="{{ url_for('main.logout') }}" class="d-inline-flex mb-0">
+                            {% include "_csrf_input.html" %}
+                            <button type="submit" class="btn btn-sm btn-outline-light">Logout</button>
+                        </form>
+                    </li>
+                    {% else %}
+                    <li class="nav-item ms-3">
+                        <a class="btn btn-sm btn-outline-light" href="{{ url_for('main.login') }}">Login</a>
+                    </li>
+                    {% endif %}
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container-fluid px-4 flex-grow-1 d-flex flex-column"
+        style="min-height: 0; padding-bottom: 20px; overflow: {% if admin_mode or page_scroll %}visible{% else %}hidden{% endif %};">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <div class="flex-shrink-0 mt-3">
+            {% for category, message in messages %}
+            <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+                {{ message }}
+                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+            </div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% endwith %}
+
+        <div class="flex-grow-1 d-flex flex-column mt-4" style="min-height: 0; overflow: {% if admin_mode or page_scroll %}visible{% else %}hidden{% endif %};">
+            {% block content %}{% endblock %}
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script nonce="{{ csp_nonce() }}">
+        (function () {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+            function isUnsafeMethod(method) {
+                return ['POST', 'PUT', 'PATCH', 'DELETE'].includes((method || 'GET').toUpperCase());
+            }
+
+            function isSameOriginUrl(input) {
+                try {
+                    const url = new URL(typeof input === 'string' ? input : input.url, window.location.origin);
+                    return url.origin === window.location.origin;
+                } catch (_error) {
+                    return true;
+                }
+            }
+
+            document.addEventListener('DOMContentLoaded', function () {
+                document.querySelectorAll('form').forEach(function (form) {
+                    const method = (form.getAttribute('method') || 'GET').toUpperCase();
+                    if (!isUnsafeMethod(method) || form.querySelector('input[name="csrf_token"]')) {
+                        return;
+                    }
+                    const input = document.createElement('input');
+                    input.type = 'hidden';
+                    input.name = 'csrf_token';
+                    input.value = csrfToken;
+                    form.appendChild(input);
+                });
+            });
+
+            const originalFetch = window.fetch ? window.fetch.bind(window) : null;
+            if (originalFetch) {
+                window.fetch = function (input, init = {}) {
+                    const method = (init.method || (typeof input !== 'string' && input.method) || 'GET').toUpperCase();
+                    if (isUnsafeMethod(method) && isSameOriginUrl(input)) {
+                        const headers = new Headers(init.headers || (typeof input !== 'string' ? input.headers : undefined) || {});
+                        headers.set('X-CSRFToken', csrfToken);
+                        headers.set('X-Requested-With', 'XMLHttpRequest');
+                        init.headers = headers;
+                    }
+                    return originalFetch(input, init);
+                };
+            }
+
+            const originalOpen = XMLHttpRequest.prototype.open;
+            const originalSend = XMLHttpRequest.prototype.send;
+
+            XMLHttpRequest.prototype.open = function (method, url) {
+                this._dxtoniaMethod = method;
+                this._dxtoniaUrl = url;
+                return originalOpen.apply(this, arguments);
+            };
+
+            XMLHttpRequest.prototype.send = function () {
+                if (isUnsafeMethod(this._dxtoniaMethod) && isSameOriginUrl(this._dxtoniaUrl)) {
+                    this.setRequestHeader('X-CSRFToken', csrfToken);
+                    this.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                }
+                return originalSend.apply(this, arguments);
+            };
+        })();
+    </script>
+    {% block scripts %}{% endblock %}
+</body>
+
+</html>

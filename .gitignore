@@ -1,0 +1,76 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Testing / Coverage
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Distribution / Packaging
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Runtime databases and backups
+instance/
+backups/
+*.sqlite3
+*.sqlite3-*
+*.db
+
+# DxTonia Specific
+# Large model files
+models/
+openpose/models/
+*.caffemodel
+*.prototxt
+*.bytes
+*.pt
+
+# Video output and temp files
+processed_videos/
+uploads/
+outputs/
+.run/
+*.mp4
+*.avi
+*.mov
+*.m4v
+*.json
+*.csv
+!app/static/example_data/*.csv
+
+# OpenPose source checkout
+openpose_src/
+
+# IDEs and OS
+.vscode/
+.idea/
+*.swp
+old_code/
+.DS_Store
+Thumbs.db

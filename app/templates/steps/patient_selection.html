@@ -1,0 +1,275 @@
+{% extends "project_base.html" %}
+
+{% block step_title %}Select Subject of Interest - {{ video_name }}{% endblock %}
+
+{% block scripts %}
+<script nonce="{{ csp_nonce() }}">
+    // URLs built server-side so project/video names with spaces, quotes,
+    // or # are encoded correctly; dynamic segments use encodeURIComponent.
+    const TRACKING_REPORT_URL = {{ url_for('main.tracking_report', name=project.name, video_name=video_name)|tojson }};
+    const RESET_SELECTION_URL = {{ url_for('main.reset_patient_selection', name=project.name)|tojson }};
+    const PATIENT_FRAME_TEMPLATE = {{ url_for('main.viz_patient_frame', name=project.name, video_name='__VIDEO__')|tojson }};
+    const PROJECT_NAME = {{ project.name|tojson }};
+    const CURRENT_VIDEO_NAME = {{ video_name|tojson }};
+    document.addEventListener('DOMContentLoaded', function () {
+        const reportContainer = document.getElementById('reportContainer');
+
+        reportContainer.addEventListener('click', function (e) {
+            const subjectCard = e.target.closest('.subject-card');
+            if (!subjectCard) return;
+
+            const personId = subjectCard.dataset.personId;
+            if (!personId) return;
+
+            const radio = reportContainer.querySelector(`#patient_${personId}`);
+            if (radio) {
+                radio.checked = true;
+                highlightSelectedSubjectCard(personId);
+            }
+        });
+
+        reportContainer.addEventListener('keydown', function (e) {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            const subjectCard = e.target.closest('.subject-card');
+            if (!subjectCard) return;
+            e.preventDefault();
+
+            const personId = subjectCard.dataset.personId;
+            if (!personId) return;
+
+            const radio = reportContainer.querySelector(`#patient_${personId}`);
+            if (radio) {
+                radio.checked = true;
+                highlightSelectedSubjectCard(personId);
+            }
+        });
+
+        const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
+        // Fetch tracking report
+        fetch(TRACKING_REPORT_URL)
+            .then(r => r.json())
+            .then(data => {
+                if (data.error) {
+                    reportContainer.innerHTML = `
+                        <div class="alert alert-warning">
+                            <h5 class="alert-heading">No Tracking Data</h5>
+                            <p>${escapeHtml(data.message)}</p>
+                            <a href="{{ url_for('main.project_keypoints', name=project.name) }}" class="btn btn-primary">
+                                Go to Keypoint Extraction Step
+                            </a>
+                        </div>
+                    `;
+                    return;
+                }
+                renderPatientSelection(data);
+            })
+            .catch(err => {
+                reportContainer.innerHTML = `
+                    <div class="alert alert-danger">
+                        Error loading tracking report: ${escapeHtml(err.message)}
+                    </div>
+                `;
+            });
+
+        // Use Event Delegation for buttons that might be dynamically created
+        document.addEventListener('click', function (e) {
+            // Handle Confirm Selection Button
+            if (e.target && (e.target.id === 'confirmPatientSelect' || e.target.closest('#confirmPatientSelect'))) {
+                const selectedInput = document.querySelector('input[name="patient_id"]:checked');
+
+                if (!selectedInput) {
+                    alert('Please select a person first.');
+                    return;
+                }
+
+                const personId = parseInt(selectedInput.value);
+                const btn = e.target.closest('#confirmPatientSelect');
+                const originalText = btn.innerHTML;
+
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Saving...';
+
+                // Call the select_patient route
+                // Include video_name as query param if we want it video-specific
+                fetch(`/project/${encodeURIComponent(PROJECT_NAME)}/select_patient/${personId}?video_name=${encodeURIComponent(CURRENT_VIDEO_NAME)}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    }
+                })
+                    .then(r => r.json())
+                    .then(result => {
+                        if (result.success) {
+                            alert(result.message);
+                            window.location.href = "{{ url_for('main.patient_selection_overview', name=project.name) }}";
+                        } else {
+                            alert('Error: ' + result.error);
+                            btn.disabled = false;
+                            btn.innerHTML = originalText;
+                        }
+                    })
+                    .catch(err => {
+                        alert('Error selecting patient: ' + err.message);
+                        btn.disabled = false;
+                        btn.innerHTML = originalText;
+                    });
+            }
+
+            // Handle Reset Button
+            if (e.target && (e.target.id === 'resetPatientBtn' || e.target.closest('#resetPatientBtn'))) {
+                if (confirm('Are you sure you want to reset to automatic detection? This will remove your manual subject selection.')) {
+                    fetch(`${RESET_SELECTION_URL}?video_name=${encodeURIComponent(CURRENT_VIDEO_NAME)}`, {
+                        method: 'POST'
+                    })
+                        .then(r => r.json())
+                        .then(result => {
+                            if (result.success) {
+                                alert(result.message);
+                                window.location.reload();
+                            } else {
+                                alert('Error resetting: ' + result.error);
+                            }
+                        })
+                        .catch(err => {
+                            alert('Error: ' + err.message);
+                        });
+                }
+            }
+        });
+    });
+
+    function renderPatientSelection(report) {
+        const subjectHint = 'Subject of interest means the person you want the app to analyze.';
+        const framesHint = 'Frames are moments in the video. This shows how often this person was seen.';
+        const statusHint = 'Status is a simple reliability label for tracking results.';
+        const warningsHint = 'Warnings are issues that may reduce result reliability.';
+
+        const warningsHtml = report.warnings ?
+            `<div class="mb-3">
+                <strong class="d-block mb-1" title="${warningsHint}">Warnings:</strong>
+                <ul class="mb-0">
+                    ${report.warnings.map(w => `<li>${w}</li>`).join('')}
+                </ul>
+            </div>` : '';
+
+        const qualityScoreHint = 'This score tells how well the app could keep track of this person through the video. Higher is better.';
+
+        const qualityScoreHtml = report.quality_score ?
+            `<div class="mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <strong>Overall Quality Score:</strong>
+                    <span class="badge ${report.quality_score >= 70 ? 'bg-success' : report.quality_score >= 40 ? 'bg-warning' : 'bg-danger'}" title="${qualityScoreHint}">
+                        ${report.quality_score}/100
+                    </span>
+                </div>
+                <small class="text-muted">Higher is better. Score above 80 is recommended for reliable analysis.</small>
+            </div>` : '';
+
+        const personsHtml = report.persons_detected.map((person, idx) => {
+            const selectedClass = person.person_id == report.recommended_patient_id ? 'border-primary' : '';
+            return `
+                <div class="subject-card border rounded p-3 mb-3 ${selectedClass} bg-dark bg-opacity-50" data-person-id="${person.person_id}" role="button" tabindex="0" aria-label="Select Subject ID ${person.person_id}" style="cursor: pointer;">
+                    <div class="row">
+                        <div class="col-md-4 mb-3 mb-md-0">
+                            <!-- Preview image for this specific subject ID -->
+                            <div class="card bg-black border-secondary overflow-hidden">
+                                <img src="${PATIENT_FRAME_TEMPLATE.replace('__VIDEO__', encodeURIComponent(CURRENT_VIDEO_NAME))}?person_id=${person.person_id}" 
+                                     class="img-fluid" 
+                                     alt="Person ${person.person_id} Preview"
+                                     style="height: 180px; object-fit: contain;">
+                                <div class="card-img-overlay d-flex align-items-end p-2">
+                                    <span class="badge bg-dark bg-opacity-75">Preview: Subject ID ${person.person_id}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-8">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div>
+                                    <h6 class="mb-0" title="${subjectHint}">Subject ID ${person.person_id}</h6>
+                                    ${person.person_id == report.recommended_patient_id ? '<span class="badge bg-primary mt-1">Recommended</span>' : ''}
+                                </div>
+                                <span class="badge ${person.status === 'GOOD' ? 'bg-success' : 'bg-warning'}" title="${statusHint}">
+                                    ${person.status}
+                                </span>
+                            </div>
+                            <div class="mb-2">
+                                <span class="badge bg-info bg-opacity-25 text-info border border-info border-opacity-25" title="${framesHint}">Frames: ${person.frames_seen}/${report.total_frames}</span>
+                                <span class="badge bg-light bg-opacity-25 text-light border border-light border-opacity-25" title="${qualityScoreHint}">Score: ${person.quality_score}</span>
+                            </div>
+                            <div class="mb-3">
+                                <p class="small text-muted mb-1"><strong title="${statusHint}">Status:</strong> ${person.recommendations.join(', ')}</p>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="patient_id" value="${person.person_id}" id="patient_${person.person_id}" ${person.person_id == report.recommended_patient_id ? 'checked' : ''}>
+                                <label class="form-check-label fw-bold" for="patient_${person.person_id}">
+                                    Select this person for analysis
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+
+        const recommendationsHtml = report.persons_detected.length > 1 ?
+            `<div class="alert alert-info mt-3">
+                <h6 class="alert-heading">Recommendation</h6>
+                <p class="mb-0">Based on tracking quality, the app recommends <strong title="${subjectHint}">Subject ID ${report.recommended_patient_id}</strong> as the subject of interest.</p>
+                <p class="small mb-0">You can manually select a different person if needed.</p>
+            </div>` : '';
+
+        reportContainer.innerHTML = `
+            ${warningsHtml}
+            ${qualityScoreHtml}
+            ${recommendationsHtml}
+            <h5 class="mb-3" title="${subjectHint}">Select a Person to Analyze</h5>
+            <div id="personsContainer">
+                ${personsHtml}
+            </div>
+
+            <div class="mt-4">
+                <button id="confirmPatientSelect" class="btn btn-primary">
+                    Confirm Selection
+                </button>
+                <button type="button" id="resetPatientBtn" class="btn btn-outline-secondary">
+                    Reset to Automatic Detection
+                </button>
+                <a href="{{ url_for('main.patient_selection_overview', name=project.name) }}" class="btn btn-secondary">
+                    ← Back to Subject Selection
+                </a>
+            </div>
+        `;
+
+        highlightSelectedSubjectCard(report.recommended_patient_id);
+    }
+
+    function highlightSelectedSubjectCard(personId) {
+        document.querySelectorAll('.subject-card').forEach(card => {
+            const isSelected = String(card.dataset.personId) === String(personId);
+            card.classList.toggle('border-primary', isSelected);
+            card.classList.toggle('border-secondary', !isSelected);
+        });
+    }
+</script>
+{% endblock %}
+
+{% block step_content %}
+<div class="container-fluid px-4">
+    <div class="card bg-dark text-light border-secondary">
+        <div class="card-header border-secondary">
+            <h5 class="mb-0" title="Subject of interest means the person you want the app to analyze.">Select Subject of Interest</h5>
+        </div>
+        <div class="card-body">
+            <div class="report-loading" id="reportContainer">
+                <div class="text-center py-5">
+                    <div class="spinner-border text-info mb-3" role="status">
+                        <span class="visually-hidden">Loading...</span>
+                    </div>
+                    <p class="text-muted">Loading tracking report...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}

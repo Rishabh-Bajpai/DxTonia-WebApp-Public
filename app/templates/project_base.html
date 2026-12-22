@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="d-flex flex-column h-100">
+    {% if active_step != 'workflow' %}
+    <div class="flex-shrink-0 mb-3">
+        <!-- Success Alert from JS reload -->
+        <script nonce="{{ csp_nonce() }}">
+            const urlParams = new URLSearchParams(window.location.search);
+            if (urlParams.get('success') === '1') {
+                document.write(`
+                <div class="alert alert-success alert-dismissible fade show mt-3 mb-0" role="alert">
+                    <i class="bi bi-check-circle-fill me-2"></i> Step completed successfully!
+                    <button type="button" class="btn-close js-clear-success-param" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+                `);
+                const clearBtn = document.querySelector('.js-clear-success-param');
+                if (clearBtn) {
+                    clearBtn.addEventListener('click', function () {
+                        const url = new URL(window.location.href);
+                        url.searchParams.delete('success');
+                        window.history.replaceState({}, '', url);
+                    });
+                }
+            }
+        </script>
+
+        <!-- Notification Bar (Optional, can be per-step or global) -->
+        {% if recommendation %}
+        <div class="alert alert-{{ recommendation.color }} d-flex align-items-center mt-3 mb-0" role="alert"
+            id="statusBar">
+            <i class="bi bi-info-circle-fill me-2"></i>
+            <div>
+                {{ recommendation.message }}
+                {% if recommendation.step_id %}
+                <a href="{{ recommendation.step_id }}" class="alert-link">Go to Step</a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+    {% else %}
+    <!-- Minimal header for workflow mode -->
+    <div class="flex-shrink-0 mb-2">
+        <div class="project-page-header project-page-header-compact">
+            <div>
+                <p class="project-page-kicker mb-1">Project</p>
+                <h1 class="mb-0">{{ project.name }}</h1>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Main Content Row (Fills remaining space) -->
+    <div class="row flex-grow-1 g-3" style="min-height: 0; overflow: hidden; padding-bottom: 10px;">
+        <!-- Left Sidebar: Actions (hidden on workflow page) -->
+        <div class="col-md-3 h-100 {% if active_step == 'workflow' %}d-none{% endif %}" id="workflowPanel">
+            <div class="card h-100 d-flex flex-column">
+                <div class="card-header flex-shrink-0">Workflow Steps</div>
+                <div class="list-group list-group-flush section-scroll flex-grow-1 overflow-auto custom-scroll">
+                    <a href="{{ url_for('main.project_manage', name=project.name) }}"
+                        class="list-group-item list-group-item-action {% if active_step == 'manage' %}active{% endif %}">
+                        1. Manage Videos
+                    </a>
+                    <a href="{{ url_for('main.project_workflow', name=project.name) }}"
+                        class="list-group-item list-group-item-action {% if active_step == 'workflow' %}active{% endif %}">
+                        2. Automated Analysis
+                    </a>
+                    <a href="{{ url_for('main.patient_selection_overview', name=project.name) }}"
+                        class="list-group-item list-group-item-action {% if active_step == 'patient_selection' %}active{% endif %}">
+                        3. Edit Subject Selection
+                    </a>
+                    <a href="{{ url_for('main.project_results', name=project.name) }}"
+                        class="list-group-item list-group-item-action {% if active_step == 'results' %}active{% endif %}">
+                        4. Dystonia Results
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Middle Content: Specific Step View (full width on workflow page) -->
+        <div class="{% if active_step == 'workflow' %}col-12{% else %}col-md-9{% endif %} h-100" id="contentCol">
+            <div class="card h-100 d-flex flex-column {% if active_step == 'workflow' %}workflow-mode{% endif %}">
+                <div class="card-header flex-shrink-0 {% if active_step == 'workflow' %}d-none{% endif %}">
+                    {% block step_title %}Step Title{% endblock %}
+                </div>
+                <!-- Card Body Grows -->
+                <div class="card-body flex-grow-1 overflow-auto custom-scroll" style="min-height: 0;">
+                    {% block step_content %}
+                    <!-- Step specific content goes here -->
+                    {% endblock %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Content: Logs (hidden on workflow page) -->
+        <div class="col-md-4 h-100 d-none" id="logsCol">
+            <div class="card h-100 d-flex flex-column">
+                <div class="card-header flex-shrink-0">Processing Logs</div>
+                <!-- Remove dashboard-scroll-lg custom class as we rely on flex now -->
+                <div class="card-body bg-black flex-grow-1 overflow-auto custom-scroll" style="min-height: 0;">
+                    {% if log_view and log_view.is_truncated %}
+                    <div class="alert alert-secondary py-2 px-3 small mb-3 project-log-truncation-note">
+                        Showing the latest {{ log_view.shown_lines }} log lines. {{ log_view.omitted_lines }} older line{% if log_view.omitted_lines != 1 %}s{% endif %} hidden to keep the page responsive.
+                    </div>
+                    {% endif %}
+                    {% if logs %}
+                    <pre class="text-success mb-0"
+                        style="white-space: pre-wrap; word-break: break-all; font-size: 0.85rem; min-height: 100%;">{% for log in logs %}{{ log }}
+{% endfor %}</pre>
+                    {% else %}
+                    <p class="text-muted mb-0">No logs available.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Persistent Status Bar (hidden on express page) -->
+    {% if next_step and active_step != 'workflow' %}
+    <div
+        class="flex-shrink-0 mt-3 p-3 bg-dark border-top border-secondary d-flex justify-content-between align-items-center rounded">
+        <div class="d-flex align-items-center">
+            <i class="bi bi-info-circle-fill text-{{ next_step.variant }} me-3 fs-4"></i>
+            <div>
+            <h6 class="mb-0 text-white">Project Status</h6>
+                <div class="text-white-50">{{ next_step.message }}</div>
+            </div>
+        </div>
+        <a href="{{ url_for(next_step.endpoint, name=project.name) }}"
+            class="btn btn-{{ next_step.variant }} btn-shine-loop">
+            {{ next_step.btn_text }} <i class="bi bi-arrow-right ms-2"></i>
+        </a>
+    </div>
+    {% endif %}
+
+</div>
+
+<!-- Process Overlay (Global) -->
+<div class="process-overlay" id="processOverlay">
+    <div class="animation-container" id="animationContainer">
+        <!-- Animation will be injected here -->
+    </div>
+
+    <!-- Status Bar -->
+    <div class="status-bar-container">
+        <div class="status-bar-fill loading" id="statusBarFill"></div>
+    </div>
+    <div class="terminal-window custom-scroll" id="terminalWindow">
+        <div class="terminal-line">Initializing process...</div>
+    </div>
+    <button type="button" class="btn btn-danger mt-3" id="forceStopOverlayBtn">Force Stop / Close</button>
+</div>
+
+<script src="{{ url_for('static', filename='js/project.js') }}"></script>
+
+<!-- Delete Project Confirmation Modal -->
+<div class="modal fade" id="deleteProjectModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content bg-dark">
+            <div class="modal-header border-danger">
+                <h5 class="modal-title text-danger"><i class="bi bi-exclamation-triangle"></i> Delete Project</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form action="{{ url_for('main.delete_project', name=project.name) }}" method="POST">
+                {% include "_csrf_input.html" %}
+                <div class="modal-body">
+                    <div class="alert alert-danger">
+                        <strong>Warning!</strong> This will permanently delete the project and ALL associated data
+                        including:
+                        <ul class="mb-0 mt-2">
+                            <li>All uploaded videos</li>
+                            <li>Processed videos</li>
+                            <li>Keypoint data</li>
+                            <li>Analysis results</li>
+                        </ul>
+                    </div>
+                    <p>To confirm, type <strong>{{ project.name }}</strong> below:</p>
+                    <input type="text" class="form-control" id="confirmProjectName"
+                        placeholder="Type project name to confirm" required>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger" id="confirmDeleteBtn" disabled>
+                        <i class="bi bi-trash"></i> Delete Permanently
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script nonce="{{ csp_nonce() }}">
+    document.addEventListener('DOMContentLoaded', function () {
+        const confirmInput = document.getElementById('confirmProjectName');
+        const confirmBtn = document.getElementById('confirmDeleteBtn');
+        const projectName = {{ project.name|tojson }};
+
+        if (confirmInput && confirmBtn) {
+            confirmInput.addEventListener('input', function () {
+                confirmBtn.disabled = (this.value !== projectName);
+            });
+        }
+    });
+</script>
+
+{% block scripts %}{% endblock %}
+{% endblock %}

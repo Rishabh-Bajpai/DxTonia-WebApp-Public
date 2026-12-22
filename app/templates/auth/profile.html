@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container d-flex justify-content-center align-items-start flex-grow-1 pb-4">
+    <div class="card shadow-sm p-4 auth-card" style="max-width: 1100px; width: 100%;">
+        <div class="row g-4 align-items-stretch">
+            <div class="col-lg-4">
+                <div class="auth-panel auth-panel-brand h-100">
+                    <span class="auth-eyebrow">Profile</span>
+                    <h2 class="fw-bold mt-3 mb-3">Manage your account and workspace limits.</h2>
+                    <p class="auth-copy mb-4">Update your display name, review storage quotas, and manage your password from one place.</p>
+
+                    <div class="d-grid gap-3">
+                        <div>
+                            <div class="small text-uppercase text-muted mb-1">Signed in as</div>
+                            <div class="fw-semibold">{{ user.full_name or 'No name added yet' }}</div>
+                            <div class="text-muted small">{{ user.email }}</div>
+                        </div>
+                        <div>
+                            <div class="small text-uppercase text-muted mb-1">Storage usage</div>
+                            <div class="fw-semibold">{{ quota.storage_usage_label }} of {{ quota.storage_limit_label }}</div>
+                            <div class="progress mt-2 admin-storage-progress" role="progressbar" aria-valuenow="{{ quota.storage_fill_pct }}" aria-valuemin="0" aria-valuemax="100">
+                                <div class="progress-bar" style="width: {{ quota.storage_fill_pct }}%"></div>
+                            </div>
+                            <div class="text-muted small mt-2">{{ quota.remaining_storage_label }} remaining</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-8">
+                <div class="row g-3 mb-4">
+                    <div class="col-md-4">
+                        <div class="admin-info-tile h-100">
+                            <div class="admin-info-label">Projects</div>
+                            <div class="admin-info-value">{{ quota.project_count }}</div>
+                            <div class="text-muted small mt-2">{{ quota.remaining_project_slots }} slots remaining</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="admin-info-tile h-100">
+                            <div class="admin-info-label">Storage limit</div>
+                            <div class="admin-info-value admin-info-value-sm">{{ quota.storage_limit_label }}</div>
+                            <div class="text-muted small mt-2">Per-user total storage</div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="admin-info-tile h-100">
+                            <div class="admin-info-label">Uploads</div>
+                            <div class="admin-info-value admin-info-value-sm">{{ quota.max_upload_label }}</div>
+                            <div class="text-muted small mt-2">Per-file upload limit</div>
+                            <div class="text-muted small mt-1">Request limit: {{ quota.max_request_label }}</div>
+                        </div>
+                    </div>
+                </div>
+
+                <ul class="nav nav-pills mb-3 gap-2" id="profileTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="btn btn-sm {% if active_section != 'security' %}btn-primary{% else %}btn-outline-light{% endif %}" type="button" data-profile-tab="profile">Profile Details</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="btn btn-sm {% if active_section == 'security' %}btn-primary{% else %}btn-outline-light{% endif %}" type="button" data-profile-tab="security">Security</button>
+                    </li>
+                </ul>
+
+                <div class="row g-4">
+                    <div class="col-12 profile-section {% if active_section == 'security' %}d-none{% endif %}" data-profile-section="profile">
+                        <div class="auth-panel h-100">
+                            <div class="mb-4">
+                                <h3 class="h4 fw-bold mb-1">Profile details</h3>
+                                <p class="text-muted mb-0">Add the name you want shown in your account section.</p>
+                            </div>
+
+                            <form method="POST" action="{{ url_for('main.account_profile', section='profile') }}" class="d-grid gap-3">
+                                {% include "_csrf_input.html" %}
+                                <input type="hidden" name="form_name" value="profile">
+                                <div>
+                                    <label for="fullName" class="form-label">Full name</label>
+                                    <input type="text" class="form-control" id="fullName" name="full_name" value="{{ user.full_name or '' }}" maxlength="255" autocomplete="name" placeholder="Add your full name">
+                                </div>
+                                <div>
+                                    <label for="profileEmail" class="form-label">Email</label>
+                                    <input type="email" class="form-control" id="profileEmail" value="{{ user.email }}" disabled>
+                                    <div class="form-text">Email changes are not supported yet.</div>
+                                </div>
+                                <button type="submit" class="btn btn-primary">Save profile</button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <div class="col-12 profile-section {% if active_section != 'security' %}d-none{% endif %}" data-profile-section="security">
+                        <div class="auth-panel h-100">
+                            <div class="mb-4">
+                                <h3 class="h4 fw-bold mb-1">Password</h3>
+                                <p class="text-muted mb-0">Use a strong password with at least {{ config.PASSWORD_MIN_LENGTH }} characters, including letters and numbers.</p>
+                            </div>
+
+                            <form method="POST" action="{{ url_for('main.account_profile', section='security') }}" class="d-grid gap-3">
+                                {% include "_csrf_input.html" %}
+                                <input type="hidden" name="form_name" value="password">
+                                <div>
+                                    <label for="currentPassword" class="form-label">Current password</label>
+                                    <input type="password" class="form-control" id="currentPassword" name="current_password" required autocomplete="current-password">
+                                </div>
+                                <div>
+                                    <label for="newPassword" class="form-label">New password</label>
+                                    <input type="password" class="form-control" id="newPassword" name="new_password" required autocomplete="new-password">
+                                    <div class="form-text">At least {{ config.PASSWORD_MIN_LENGTH }} characters with letters and numbers.</div>
+                                </div>
+                                <div>
+                                    <label for="confirmNewPassword" class="form-label">Confirm new password</label>
+                                    <input type="password" class="form-control" id="confirmNewPassword" name="confirm_password" required autocomplete="new-password">
+                                </div>
+                                <button type="submit" class="btn btn-primary">Update password</button>
+                            </form>
+
+                            <div class="mt-4 pt-3 border-top border-secondary">
+                                <h4 class="h6 fw-bold">Password recovery</h4>
+                                <p class="text-muted mb-0">Self-service reset is not available yet. If you lose access, password recovery must be handled manually by an app administrator.</p>
+                            </div>
+
+                            <div class="mt-4 pt-3 border-top border-secondary">
+                                <h4 class="h6 fw-bold text-danger">Data &amp; account deletion</h4>
+                                <p class="text-muted small mb-3">Live project data, uploads, and analysis outputs are deleted immediately. Any host-managed backup archives expire according to the deployment's retention policy.</p>
+
+                                <form method="POST" action="{{ url_for('main.account_delete_data') }}" class="mb-3"
+                                    data-confirm-message="Delete all of your projects, uploaded videos, and analysis results? This cannot be undone.">
+                                    {% include "_csrf_input.html" %}
+                                    <button type="submit" class="btn btn-outline-warning btn-sm">Delete all my project data</button>
+                                </form>
+
+                                {% if not user.is_admin %}
+                                <form method="POST" action="{{ url_for('main.account_delete') }}" class="d-grid gap-2"
+                                    data-confirm-message="Permanently delete your account and all stored data? This cannot be undone.">
+                                    {% include "_csrf_input.html" %}
+                                    <div>
+                                        <label for="confirmDeleteEmail" class="form-label small mb-1">Type your email (<code>{{ user.email }}</code>) to permanently delete your account</label>
+                                        <input type="email" class="form-control form-control-sm" id="confirmDeleteEmail" name="confirm_email" required autocomplete="off" placeholder="{{ user.email }}">
+                                    </div>
+                                    <div>
+                                        <button type="submit" class="btn btn-outline-danger btn-sm">Delete my account and data</button>
+                                    </div>
+                                </form>
+                                {% else %}
+                                <p class="text-muted small mb-0">Administrator accounts cannot be deleted from self-service settings.</p>
+                                {% endif %}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script nonce="{{ csp_nonce() }}">
+document.addEventListener('DOMContentLoaded', function () {
+    const buttons = Array.from(document.querySelectorAll('[data-profile-tab]'));
+    const sections = Array.from(document.querySelectorAll('[data-profile-section]'));
+
+    if (!buttons.length || !sections.length) {
+        return;
+    }
+
+    function activateTab(sectionName) {
+        sections.forEach((section) => {
+            section.classList.toggle('d-none', section.dataset.profileSection !== sectionName);
+        });
+
+        buttons.forEach((button) => {
+            const isActive = button.dataset.profileTab === sectionName;
+            button.classList.toggle('btn-primary', isActive);
+            button.classList.toggle('btn-outline-light', !isActive);
+        });
+    }
+
+    buttons.forEach((button) => {
+        button.addEventListener('click', function () {
+            activateTab(button.dataset.profileTab);
+        });
+    });
+
+    document.querySelectorAll('form[data-confirm-message]').forEach((form) => {
+        form.addEventListener('submit', function (event) {
+            const message = form.dataset.confirmMessage || 'Are you sure?';
+            if (!window.confirm(message)) {
+                event.preventDefault();
+            }
+        });
+    });
+});
+</script>
+{% endblock %}
